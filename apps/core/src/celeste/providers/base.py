@@ -1,24 +1,14 @@
-from __future__ import annotations
-
 from abc import ABC, abstractmethod
-from typing import TypeVar
-
-from pydantic import BaseModel
+from typing import Literal, TypedDict
 
 
-T = TypeVar("T", bound=BaseModel)
+class Message(TypedDict):
+    role: Literal["system", "user", "assistant"]
+    content: str
 
 
 class LLMProvider(ABC):
-    """Provider-agnostic interface for language models."""
 
     @abstractmethod
-    async def generate_structured(
-        self,
-        *,
-        system_prompt: str,
-        user_prompt: str,
-        response_model: type[T],
-    ) -> T:
-        """Generate and validate structured output."""
+    async def chat(self, messages: list[Message]) -> str:
         raise NotImplementedError
