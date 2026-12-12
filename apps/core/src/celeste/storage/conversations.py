@@ -70,3 +70,24 @@ class ConversationRepository:
             ).fetchall()
 
             return [dict(row) for row in rows]
+
+    def get_recent_messages(
+        self,
+        conversation_id: int,
+        limit: int = 20,
+    ) -> list[dict]:
+
+        with closing(self.database.connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, conversation_id, role,
+                       content, created_at
+                FROM messages
+                WHERE conversation_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (conversation_id, limit),
+            ).fetchall()
+
+            return [dict(row) for row in reversed(rows)]

@@ -4,6 +4,7 @@ from celeste.core.assistant import Celeste
 from celeste.providers.fake import FakeLLMProvider
 from celeste.storage.database import Database
 from celeste.storage.conversations import ConversationRepository
+from unittest.mock import AsyncMock, Mock
 
 
 @pytest.fixture
@@ -94,3 +95,239 @@ async def test_celeste_resumes_existing_conversation(repository):
         {"role": "assistant", "content": "Encantada, Nico."},
         {"role": "user", "content": "¿Cómo me llamo?"},
     ]
+
+@pytest.mark.asyncio
+async def test_celeste_respects_context_limit(repository):
+    provider = FakeLLMProvider(response="Respuesta")
+    celeste = Celeste(
+        provider,
+        repository,
+        context_limit=4,
+    )
+
+    for i in range(5):
+        await celeste.respond(f"Mensaje {i + 1}")
+
+    await celeste.respond("Mensaje nuevo")
+
+    assert provider.last_messages == [
+        {"role": "user", "content": "Mensaje 4"},
+        {"role": "assistant", "content": "Respuesta"},
+        {"role": "user", "content": "Mensaje 5"},
+        {"role": "assistant", "content": "Respuesta"},
+        {"role": "user", "content": "Mensaje nuevo"},
+    ]
+
+    messages = repository.get_messages(
+        celeste.conversation_id
+    )
+
+    assert len(messages) == 12
+
+@pytest.mark.asyncio
+async def test_celeste_uses_recalled_memories(repository):
+    provider = FakeLLMProvider(response="Tu perro se llama Kenya.")
+
+    previous_conversation = repository.create()
+
+    message_id = repository.add_message(
+        previous_conversation,
+        "user",
+        "Mi perro se llama Kenya.",
+    )
+
+    memory = Mock()
+    memory.recall = AsyncMock(return_value=[
+        {
+            "message_id": message_id,
+            "conversation_id": previous_conversation,
+            "role": "user",
+            "content": "Mi perro se llama Kenya.",
+            "created_at": "2026-12-12T10:00:00+00:00",
+            "score": 0.8,
+        }
+    ])
+
+    celeste = Celeste(
+        provider,
+        repository,
+        memory=memory,
+    )
+
+    response = await celeste.respond(
+        "¿Cómo se llama mi mascota?"
+    )
+
+    assert response == "Tu perro se llama Kenya."
+
+    memory.recall.assert_awaited_once_with(
+        "¿Cómo se llama mi mascota?",
+        limit=3,
+    )
+
+    assert provider.last_messages[0]["role"] == "system"
+
+    assert (
+        "Mi perro se llama Kenya."
+        in provider.last_messages[0]["content"]
+    )
+
+    assert provider.last_messages[-1] == {
+        "role": "user",
+        "content": "¿Cómo se llama mi mascota?",
+    }
+
+    assert celeste.conversation_id != previous_conversation
+
+    messages = repository.get_messages(
+        celeste.conversation_id
+    )
+
+    assert len(messages) == 2
+
+
+@pytest.mark.asyncio
+async def test_celeste_does_not_duplicate_recent_memories(
+    repository,
+):
+    provider = FakeLLMProvider(response="Respuesta")
+
+    conversation_id = repository.create()
+
+    message_id = repository.add_message(
+        conversation_id,
+        "user",
+        "Me llamo Nico.",
+    )
+
+    memory = Mock()
+    memory.recall = AsyncMock(return_value=[
+        {
+            "message_id": message_id,
+            "conversation_id": conversation_id,
+            "role": "user",
+            "content": "Me llamo Nico.",
+            "created_at": "2026-12-12T10:00:00+00:00",
+            "score": 0.9,
+        }
+    ])
+
+    celeste = Celeste(
+        provider,
+        repository,
+        conversation_id=conversation_id,
+        memory=memory,
+    )
+
+    await celeste.respond("¿Cómo me llamo?")
+
+    assert provider.last_messages == [
+        {"role": "user", "content": "Me llamo Nico."},
+        {"role": "user", "content": "¿Cómo me llamo?"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_celeste_handles_empty_memory_results(repository):
+    provider = FakeLLMProvider(response="Hola.")
+
+    memory = Mock()
+    memory.recall = AsyncMock(return_value=[])
+
+    celeste = Celeste(
+        provider,
+        repository,
+        memory=memory,
+    )
+
+    response = await celeste.respond("Hola")
+
+    assert response == "Hola."
+
+    assert provider.last_messages == [
+        {"role": "user", "content": "Hola"},
+    ]
+
+@pytest.mark.asyncio
+async def test_celeste_indexes_new_message(repository):
+    provider = FakeLLMProvider(response="Encantada, Nico.")
+
+    indexer = Mock()
+    indexer.index = AsyncMock()
+
+    celeste = Celeste(
+        provider,
+        repository,
+        indexer=indexer,
+    )
+
+    await celeste.respond("Me llamo Nico.")
+
+    messages = repository.get_messages(
+        celeste.conversation_id
+    )
+
+    assert len(messages) == 2
+
+    indexer.index.assert_awaited_once_with(
+        messages[0]["id"],
+        "Me llamo Nico.",
+    )
+
+
+@pytest.mark.asyncio
+async def test_celeste_survives_indexing_failure(repository):
+    provider = FakeLLMProvider(response="Encantada, Nico.")
+
+    indexer = Mock()
+    indexer.index = AsyncMock(
+        side_effect=RuntimeError("Indexing failed")
+    )
+
+    celeste = Celeste(
+        provider,
+        repository,
+        indexer=indexer,
+    )
+
+    response = await celeste.respond("Me llamo Nico.")
+
+    assert response == "Encantada, Nico."
+
+    messages = repository.get_messages(
+        celeste.conversation_id
+    )
+
+    assert len(messages) == 2
+    assert messages[0]["content"] == "Me llamo Nico."
+    assert messages[1]["content"] == "Encantada, Nico."
+
+
+@pytest.mark.asyncio
+async def test_celeste_survives_recall_failure(repository):
+    provider = FakeLLMProvider(response="Hola, Nico.")
+
+    memory = Mock()
+    memory.recall = AsyncMock(
+        side_effect=RuntimeError("Memory recall failed")
+    )
+
+    celeste = Celeste(
+        provider,
+        repository,
+        memory=memory,
+    )
+
+    response = await celeste.respond("Hola")
+
+    assert response == "Hola, Nico."
+
+    assert provider.last_messages == [
+        {"role": "user", "content": "Hola"}
+    ]
+
+    messages = repository.get_messages(
+        celeste.conversation_id
+    )
+
+    assert len(messages) == 2

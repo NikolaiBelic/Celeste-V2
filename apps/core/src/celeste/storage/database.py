@@ -1,4 +1,5 @@
 import sqlite3
+
 from pathlib import Path
 from contextlib import closing
 
@@ -16,7 +17,10 @@ class Database:
         return connection
 
     def initialize(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
 
         with closing(self.connect()) as connection:
             version = connection.execute(
@@ -39,7 +43,6 @@ class Database:
                             CHECK (role IN ('user', 'assistant')),
                         content TEXT NOT NULL,
                         created_at TEXT NOT NULL,
-
                         FOREIGN KEY (conversation_id)
                             REFERENCES conversations(id)
                             ON DELETE CASCADE
@@ -52,3 +55,38 @@ class Database:
 
                     COMMIT;
                 """)
+
+                version = 1
+
+            if version == 1:
+                connection.executescript("""
+                    BEGIN;
+
+                    CREATE TABLE message_embeddings (
+                        message_id INTEGER NOT NULL,
+                        model TEXT NOT NULL,
+                        dimensions INTEGER NOT NULL
+                            CHECK (dimensions > 0),
+                        vector BLOB NOT NULL
+                            CHECK (length(vector) = dimensions * 4),
+                        created_at TEXT NOT NULL,
+                        PRIMARY KEY (message_id, model),
+                        FOREIGN KEY (message_id)
+                            REFERENCES messages(id)
+                            ON DELETE CASCADE
+                    );
+
+                    CREATE INDEX idx_message_embeddings_model
+                        ON message_embeddings(model);
+
+                    PRAGMA user_version = 2;
+
+                    COMMIT;
+                """)
+
+                version = 2
+
+            if version != 2:
+                raise RuntimeError(
+                    f"Unsupported database version: {version}"
+                )

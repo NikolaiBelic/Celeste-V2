@@ -20,7 +20,7 @@ def test_database_initialization(database):
             "PRAGMA user_version"
         ).fetchone()[0]
 
-        assert version == 1
+        assert version == 2
 
     finally:
         connection.close()
@@ -87,6 +87,66 @@ def test_messages_survive_reopening_database(database):
     reopened_repository = ConversationRepository(reopened_database)
 
     messages = reopened_repository.get_messages(conversation_id)
+
+    assert len(messages) == 1
+    assert messages[0]["content"] == "Me llamo Nico."
+
+def test_get_recent_messages(database):
+    repository = ConversationRepository(database)
+
+    conversation_id = repository.create()
+
+    for i in range(30):
+        repository.add_message(
+            conversation_id,
+            "user",
+            f"Mensaje {i + 1}",
+        )
+
+    messages = repository.get_recent_messages(
+        conversation_id,
+        limit=20,
+    )
+
+    assert len(messages) == 20
+    assert messages[0]["content"] == "Mensaje 11"
+    assert messages[-1]["content"] == "Mensaje 30"
+
+    assert len(repository.get_messages(conversation_id)) == 30
+
+def test_embedding_table_exists(database):
+    connection = database.connect()
+
+    try:
+        table = connection.execute(
+            """
+            SELECT name
+            FROM sqlite_schema
+            WHERE type = 'table'
+            AND name = 'message_embeddings'
+            """
+        ).fetchone()
+
+        assert table is not None
+
+    finally:
+        connection.close()
+
+
+def test_database_initialization_preserves_messages(database):
+    repository = ConversationRepository(database)
+
+    conversation_id = repository.create()
+
+    repository.add_message(
+        conversation_id,
+        "user",
+        "Me llamo Nico.",
+    )
+
+    database.initialize()
+
+    messages = repository.get_messages(conversation_id)
 
     assert len(messages) == 1
     assert messages[0]["content"] == "Me llamo Nico."
