@@ -1,5 +1,8 @@
 from unittest.mock import AsyncMock, Mock
 
+from celeste.memory.planner import QueryPlan, QueryPlanner
+from celeste.memory.retriever import MemoryRetriever
+
 import pytest
 
 from celeste.memory.recall import MemoryRecall
@@ -108,3 +111,235 @@ async def test_recall_handles_no_results(embeddings, search):
     results = await memory.recall("Consulta desconocida")
 
     assert results == []
+
+
+@pytest.mark.asyncio
+async def test_recall_uses_hybrid_search(embeddings, search):
+    hybrid_search = Mock()
+    hybrid_search.search.return_value = []
+
+    memory = MemoryRecall(
+        embeddings,
+        search,
+        hybrid_search=hybrid_search,
+    )
+
+    await memory.recall("¿Cuánto pesa Kenya?")
+
+    embeddings.embed.assert_awaited_once_with(
+        ["¿Cuánto pesa Kenya?"]
+    )
+
+    hybrid_search.search.assert_called_once_with(
+        "¿Cuánto pesa Kenya?",
+        [1.0, 0.0],
+        model="bge-m3",
+        limit=3,
+    )
+
+    search.search.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_hybrid_recall_orders_memories(
+    embeddings, search
+):
+    hybrid_search = Mock()
+
+    hybrid_search.search.return_value = [
+        {
+            "message_id": 10,
+            "content": "Recuerdo reciente",
+            "score": 0.03,
+        },
+        {
+            "message_id": 2,
+            "content": "Recuerdo antiguo",
+            "score": 0.02,
+        },
+    ]
+
+    memory = MemoryRecall(
+        embeddings,
+        search,
+        hybrid_search=hybrid_search,
+    )
+
+    results = await memory.recall("Consulta")
+
+    assert [
+        result["message_id"]
+        for result in results
+    ] == [2, 10]
+
+
+@pytest.mark.asyncio
+async def test_hybrid_recall_accepts_custom_limit(
+    embeddings, search
+):
+    hybrid_search = Mock()
+    hybrid_search.search.return_value = []
+
+    memory = MemoryRecall(
+        embeddings,
+        search,
+        hybrid_search=hybrid_search,
+    )
+
+    await memory.recall("Consulta", limit=10)
+
+    hybrid_search.search.assert_called_once_with(
+        "Consulta",
+        [1.0, 0.0],
+        model="bge-m3",
+        limit=10,
+    )
+
+
+@pytest.mark.asyncio
+async def test_hybrid_recall_handles_empty_query(
+    embeddings, search
+):
+    hybrid_search = Mock()
+
+    memory = MemoryRecall(
+        embeddings,
+        search,
+        hybrid_search=hybrid_search,
+    )
+
+    results = await memory.recall("   ")
+
+    assert results == []
+
+    embeddings.embed.assert_not_called()
+    search.search.assert_not_called()
+    hybrid_search.search.assert_not_called()
+
+
+@pytest.fixture
+def planned_memory():
+
+    embeddings = Mock()
+    embeddings.model = "test-model"
+    embeddings.embed = AsyncMock(
+        return_value=[[1.0, 0.0]]
+    )
+
+    search = Mock()
+
+    planner = Mock(spec=QueryPlanner)
+
+    planner.plan = AsyncMock(
+        return_value=QueryPlan(
+            original_query="¿Qué hice ayer?",
+            query="actividades realizadas ayer",
+            temporal_expression="ayer",
+            date_from="2026-12-13",
+            date_to="2026-12-14",
+        )
+    )
+
+    retriever = Mock(spec=MemoryRetriever)
+    retriever.retrieve.return_value = []
+
+    memory = MemoryRecall(
+        embeddings,
+        search,
+        planner=planner,
+        retriever=retriever,
+    )
+
+    return memory, embeddings, search, planner, retriever
+
+
+@pytest.mark.asyncio
+async def test_recall_uses_query_planner(planned_memory):
+
+    memory, _, _, planner, _ = planned_memory
+
+    await memory.recall("¿Qué hice ayer?")
+
+    planner.plan.assert_awaited_once_with(
+        "¿Qué hice ayer?"
+    )
+
+
+@pytest.mark.asyncio
+async def test_recall_passes_temporal_range(planned_memory):
+
+    memory, _, _, _, retriever = planned_memory
+
+    await memory.recall("¿Qué hice ayer?", limit=5)
+
+    retriever.retrieve.assert_called_once_with(
+        [1.0, 0.0],
+        model="test-model",
+        limit=5,
+        date_from="2026-12-13",
+        date_to="2026-12-14",
+    )
+
+
+@pytest.mark.asyncio
+async def test_recall_embeds_original_query(planned_memory):
+
+    memory, embeddings, _, _, _ = planned_memory
+
+    await memory.recall("¿Qué hice ayer?")
+
+    embeddings.embed.assert_awaited_once_with(
+        ["¿Qué hice ayer?"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_recall_without_resolved_dates(planned_memory):
+
+    memory, _, _, planner, retriever = planned_memory
+
+    planner.plan.return_value = QueryPlan(
+        original_query="¿Cómo me llamo?",
+        query="mi nombre",
+    )
+
+    await memory.recall("¿Cómo me llamo?")
+
+    retriever.retrieve.assert_called_once_with(
+        [1.0, 0.0],
+        model="test-model",
+        limit=3,
+        date_from=None,
+        date_to=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_planned_recall_orders_memories(planned_memory):
+
+    memory, _, _, _, retriever = planned_memory
+
+    retriever.retrieve.return_value = [
+        {"message_id": 15, "content": "Recuerdo reciente"},
+        {"message_id": 3, "content": "Recuerdo antiguo"},
+        {"message_id": 8, "content": "Recuerdo intermedio"},
+    ]
+
+    results = await memory.recall("¿Qué hice ayer?")
+
+    assert [
+        result["message_id"]
+        for result in results
+    ] == [3, 8, 15]
+
+
+@pytest.mark.asyncio
+async def test_empty_recall_skips_planning(planned_memory):
+
+    memory, embeddings, _, planner, retriever = planned_memory
+
+    assert await memory.recall("   ") == []
+
+    planner.plan.assert_not_called()
+    embeddings.embed.assert_not_called()
+    retriever.retrieve.assert_not_called()

@@ -1,3 +1,4 @@
+
 import struct
 
 from contextlib import closing
@@ -16,6 +17,8 @@ class SemanticSearch:
         vector: list[float],
         model: str,
         limit: int = 5,
+        date_from: str | None = None,
+        date_to: str | None = None,
     ) -> list[dict]:
 
         if not vector:
@@ -24,26 +27,39 @@ class SemanticSearch:
         if limit <= 0:
             raise ValueError("Search limit must be positive")
 
+        sql = """
+            SELECT
+                m.id,
+                m.conversation_id,
+                m.role,
+                m.content,
+                m.created_at,
+                e.dimensions,
+                e.vector
+            FROM message_embeddings e
+            INNER JOIN messages m
+                ON m.id = e.message_id
+            WHERE e.model = ?
+              AND e.dimensions = ?
+        """
+
+        parameters = [model, len(vector)]
+
+        if date_from is not None:
+            sql += " AND m.created_at >= ?"
+            parameters.append(date_from)
+
+        if date_to is not None:
+            sql += " AND m.created_at < ?"
+            parameters.append(date_to)
+
         results = []
 
         with closing(self.database.connect()) as connection:
+
             rows = connection.execute(
-                """
-                SELECT
-                    m.id,
-                    m.conversation_id,
-                    m.role,
-                    m.content,
-                    m.created_at,
-                    e.dimensions,
-                    e.vector
-                FROM message_embeddings e
-                INNER JOIN messages m
-                    ON m.id = e.message_id
-                WHERE e.model = ?
-                  AND e.dimensions = ?
-                """,
-                (model, len(vector)),
+                sql,
+                parameters,
             )
 
             for row in rows:

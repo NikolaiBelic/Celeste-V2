@@ -140,3 +140,133 @@ def test_search_rejects_invalid_limit(database):
             model="bge-m3",
             limit=0,
         )
+
+
+from contextlib import closing
+
+from celeste.storage.database import Database
+from celeste.storage.embeddings import EmbeddingRepository
+from celeste.embeddings.search import SemanticSearch
+
+
+@pytest.fixture
+def temporal_search(tmp_path):
+    database = Database(tmp_path / "temporal.db")
+    database.initialize()
+
+    with closing(database.connect()) as connection:
+
+        connection.execute(
+            """
+            INSERT INTO conversations (id, created_at)
+            VALUES (1, '2026-05-01T10:00:00+00:00')
+            """
+        )
+
+        connection.executemany(
+            """
+            INSERT INTO messages (
+                id,
+                conversation_id,
+                role,
+                content,
+                created_at
+            )
+            VALUES (?, 1, 'user', ?, ?)
+            """,
+            [
+                (
+                    1,
+                    "Estoy preparando las vacaciones.",
+                    "2026-05-20T10:00:00+00:00",
+                ),
+                (
+                    2,
+                    "Estoy en Asturias.",
+                    "2026-06-01T10:00:00+00:00",
+                ),
+                (
+                    3,
+                    "He visitado Covadonga.",
+                    "2026-06-24T10:00:00+00:00",
+                ),
+                (
+                    4,
+                    "Ya estoy de vuelta.",
+                    "2026-07-01T10:00:00+00:00",
+                ),
+                (
+                    5,
+                    "En junio estuve en Asturias.",
+                    "2026-08-15T10:00:00+00:00",
+                ),
+            ],
+        )
+
+        connection.commit()
+
+    repository = EmbeddingRepository(database)
+
+    for message_id in range(1, 6):
+        repository.save(
+            message_id,
+            "test-model",
+            [1.0, 0.0],
+        )
+
+    return SemanticSearch(database)
+
+
+def test_search_filters_date_range(temporal_search):
+    results = temporal_search.search(
+        [1.0, 0.0],
+        model="test-model",
+        date_from="2026-06-01",
+        date_to="2026-07-01",
+    )
+
+    assert {
+        result["message_id"]
+        for result in results
+    } == {2, 3}
+
+
+def test_search_filters_start_date(temporal_search):
+    results = temporal_search.search(
+        [1.0, 0.0],
+        model="test-model",
+        date_from="2026-07-01",
+    )
+
+    assert {
+        result["message_id"]
+        for result in results
+    } == {4, 5}
+
+
+def test_search_filters_end_date(temporal_search):
+    results = temporal_search.search(
+        [1.0, 0.0],
+        model="test-model",
+        date_to="2026-06-01",
+    )
+
+    assert {
+        result["message_id"]
+        for result in results
+    } == {1}
+
+
+def test_global_search_preserves_later_reports(
+    temporal_search,
+):
+    results = temporal_search.search(
+        [1.0, 0.0],
+        model="test-model",
+        limit=10,
+    )
+
+    assert {
+        result["message_id"]
+        for result in results
+    } == {1, 2, 3, 4, 5}

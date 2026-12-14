@@ -1,3 +1,4 @@
+
 import asyncio
 
 from time import perf_counter
@@ -11,6 +12,8 @@ from celeste.embeddings.ollama import OllamaEmbeddingProvider
 from celeste.embeddings.search import SemanticSearch
 from celeste.memory.recall import MemoryRecall
 from celeste.memory.indexer import MemoryIndexer
+from celeste.memory.planner import QueryPlanner
+from celeste.memory.retriever import MemoryRetriever
 
 
 async def main():
@@ -20,19 +23,32 @@ async def main():
     repository = ConversationRepository(database)
     embedding_repository = EmbeddingRepository(database)
 
+    provider = create_provider()
+
     embeddings = OllamaEmbeddingProvider()
     search = SemanticSearch(database)
 
-    memory = MemoryRecall(embeddings, search)
-    indexer = MemoryIndexer(embeddings, embedding_repository)
+    planner = QueryPlanner(provider)
+    retriever = MemoryRetriever(search)
 
-    provider = create_provider()
+    memory = MemoryRecall(
+        embeddings,
+        search,
+        planner=planner,
+        retriever=retriever,
+    )
+
+    indexer = MemoryIndexer(
+        embeddings,
+        embedding_repository,
+    )
 
     celeste = Celeste(
         provider=provider,
         repository=repository,
         memory=memory,
         indexer=indexer,
+        memory_limit=5,
     )
 
     print("=" * 60)
@@ -56,6 +72,7 @@ async def main():
                 repository=repository,
                 memory=memory,
                 indexer=indexer,
+                memory_limit=5,
             )
 
             print(
