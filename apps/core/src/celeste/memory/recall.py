@@ -1,9 +1,16 @@
 
+import logging
+
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 from celeste.embeddings.search import SemanticSearch
 from celeste.memory.hybrid_search import HybridSearch
 from celeste.memory.planner import QueryPlanner
 from celeste.memory.retriever import MemoryRetriever
+from celeste.memory.context_expander import ContextExpander
+from celeste.memory.context_selector import ContextSelector
+
+
+logger = logging.getLogger(__name__)
 
 
 class MemoryRecall:
@@ -15,6 +22,8 @@ class MemoryRecall:
         hybrid_search: HybridSearch | None = None,
         planner: QueryPlanner | None = None,
         retriever: MemoryRetriever | None = None,
+        context_expander: ContextExpander | None = None,
+        context_selector: ContextSelector | None = None,
     ) -> None:
 
         self.embeddings = embeddings
@@ -22,6 +31,8 @@ class MemoryRecall:
         self.hybrid_search = hybrid_search
         self.planner = planner
         self.retriever = retriever
+        self.context_expander = context_expander
+        self.context_selector = context_selector
 
     async def recall(
         self,
@@ -70,6 +81,28 @@ class MemoryRecall:
                 model=self.embeddings.model,
                 limit=limit,
             )
+
+        if (
+            results
+            and self.context_expander is not None
+            and self.context_selector is not None
+        ):
+
+            try:
+
+                expanded = self.context_expander.expand(
+                    results
+                )
+
+                results = self.context_selector.select(
+                    expanded
+                )
+
+            except Exception:
+
+                logger.exception(
+                    "Memory context expansion failed"
+                )
 
         return sorted(
             results,

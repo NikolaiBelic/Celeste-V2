@@ -9,6 +9,7 @@ class MemoryRetriever:
         self,
         search: SemanticSearch,
         candidate_limit: int = 50,
+        question_factor: float = 0.7,
     ) -> None:
 
         if candidate_limit <= 0:
@@ -16,8 +17,14 @@ class MemoryRetriever:
                 "Candidate limit must be positive"
             )
 
+        if not 0 < question_factor <= 1:
+            raise ValueError(
+                "Question factor must be between 0 and 1"
+            )
+
         self.search = search
         self.candidate_limit = candidate_limit
+        self.question_factor = question_factor
 
     def retrieve(
         self,
@@ -44,8 +51,12 @@ class MemoryRetriever:
             limit=candidate_limit,
         )
 
+        global_ranked = self._rank_candidates(
+            global_results
+        )
+
         global_unique = diversify_results(
-            global_results,
+            global_ranked,
             limit=candidate_limit,
         )
 
@@ -60,8 +71,12 @@ class MemoryRetriever:
             date_to=date_to,
         )
 
+        temporal_ranked = self._rank_candidates(
+            temporal_results
+        )
+
         temporal_unique = diversify_results(
-            temporal_results,
+            temporal_ranked,
             limit=candidate_limit,
         )
 
@@ -112,3 +127,35 @@ class MemoryRetriever:
         )
 
         return selected
+
+    def _rank_candidates(
+        self,
+        results: list[dict],
+    ) -> list[dict]:
+
+        ranked = []
+
+        for result in results:
+
+            content = result["content"].strip()
+
+            is_question = (
+                content.startswith("¿")
+                and content.endswith("?")
+            )
+
+            adjusted_score = result["score"]
+
+            if is_question:
+                adjusted_score *= self.question_factor
+
+            ranked.append({
+                **result,
+                "adjusted_score": adjusted_score,
+            })
+
+        return sorted(
+            ranked,
+            key=lambda result: result["adjusted_score"],
+            reverse=True,
+        )

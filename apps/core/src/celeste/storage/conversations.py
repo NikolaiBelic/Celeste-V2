@@ -91,3 +91,73 @@ class ConversationRepository:
             ).fetchall()
 
             return [dict(row) for row in reversed(rows)]
+
+
+    def get_message_context(
+        self,
+        message_id: int,
+        before: int = 2,
+        after: int = 2,
+    ) -> list[dict]:
+
+        if before < 0 or after < 0:
+            raise ValueError(
+                "Context limits must be non-negative"
+            )
+
+        with closing(self.database.connect()) as connection:
+
+            target = connection.execute(
+                """
+                SELECT *
+                FROM messages
+                WHERE id = ?
+                """,
+                (message_id,),
+            ).fetchone()
+
+            if target is None:
+                return []
+
+            conversation_id = target["conversation_id"]
+
+            previous = connection.execute(
+                """
+                SELECT *
+                FROM messages
+                WHERE conversation_id = ?
+                  AND id < ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (
+                    conversation_id,
+                    message_id,
+                    before,
+                ),
+            ).fetchall()
+
+            following = connection.execute(
+                """
+                SELECT *
+                FROM messages
+                WHERE conversation_id = ?
+                  AND id > ?
+                ORDER BY id ASC
+                LIMIT ?
+                """,
+                (
+                    conversation_id,
+                    message_id,
+                    after,
+                ),
+            ).fetchall()
+
+        return [
+            dict(row)
+            for row in [
+                *reversed(previous),
+                target,
+                *following,
+            ]
+        ]

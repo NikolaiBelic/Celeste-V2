@@ -1,0 +1,42 @@
+from celeste.storage.conversations import ConversationRepository
+
+
+class ContextExpander:
+
+    def __init__(
+        self,
+        repository: ConversationRepository,
+        before: int = 2,
+        after: int = 2,
+    ) -> None:
+
+        if before < 0 or after < 0:
+            raise ValueError(
+                "Context limits must be non-negative"
+            )
+
+        self.repository = repository
+        self.before = before
+        self.after = after
+
+    def expand(
+        self,
+        memories: list[dict],
+    ) -> list[dict]:
+
+        expanded = []
+
+        for memory in memories:
+
+            context = self.repository.get_message_context(
+                memory["message_id"],
+                before=self.before,
+                after=self.after,
+            )
+
+            expanded.append({
+                **memory,
+                "context": context,
+            })
+
+        return expanded

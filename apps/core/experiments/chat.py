@@ -1,5 +1,6 @@
 
 import asyncio
+import logging
 
 from time import perf_counter
 
@@ -14,9 +15,20 @@ from celeste.memory.recall import MemoryRecall
 from celeste.memory.indexer import MemoryIndexer
 from celeste.memory.planner import QueryPlanner
 from celeste.memory.retriever import MemoryRetriever
+from celeste.memory.context_expander import ContextExpander
+from celeste.memory.context_selector import ContextSelector
 
 
 async def main():
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(message)s",
+    )
+
+    logging.getLogger(
+        "celeste.core.assistant"
+    ).setLevel(logging.DEBUG)
+
     database = Database("data/celeste.db")
     database.initialize()
 
@@ -31,11 +43,23 @@ async def main():
     planner = QueryPlanner(provider)
     retriever = MemoryRetriever(search)
 
+    context_expander = ContextExpander(
+        repository,
+        before=2,
+        after=2,
+    )
+
+    context_selector = ContextSelector(
+        context_limit=10,
+    )
+
     memory = MemoryRecall(
         embeddings,
         search,
         planner=planner,
         retriever=retriever,
+        context_expander=context_expander,
+        context_selector=context_selector,
     )
 
     indexer = MemoryIndexer(

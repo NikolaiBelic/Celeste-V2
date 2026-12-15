@@ -2,6 +2,8 @@ from unittest.mock import AsyncMock, Mock
 
 from celeste.memory.planner import QueryPlan, QueryPlanner
 from celeste.memory.retriever import MemoryRetriever
+from celeste.memory.context_expander import ContextExpander
+from celeste.memory.context_selector import ContextSelector
 
 import pytest
 
@@ -343,3 +345,194 @@ async def test_empty_recall_skips_planning(planned_memory):
     planner.plan.assert_not_called()
     embeddings.embed.assert_not_called()
     retriever.retrieve.assert_not_called()
+
+
+@pytest.fixture
+def contextual_memory(planned_memory):
+
+    memory, _, _, _, retriever = planned_memory
+
+    expander = Mock(spec=ContextExpander)
+    selector = Mock(spec=ContextSelector)
+
+    original = [
+        {"message_id": 10, "content": "Recuerdo principal"},
+    ]
+
+    expanded = [
+        {
+            **original[0],
+            "context": [{"id": 11}],
+        },
+    ]
+
+    selected = [
+        {
+            "message_id": 10,
+            "content": "Recuerdo principal",
+            "is_primary": True,
+        },
+        {
+            "message_id": 11,
+            "content": "Contexto asociado",
+            "is_primary": False,
+        },
+    ]
+
+    retriever.retrieve.return_value = original
+    expander.expand.return_value = expanded
+    selector.select.return_value = selected
+
+    memory.context_expander = expander
+    memory.context_selector = selector
+
+    return memory, retriever, expander, selector
+
+
+@pytest.mark.asyncio
+async def test_recall_expands_retrieved_memories(contextual_memory):
+
+    memory, retriever, expander, _ = contextual_memory
+
+    await memory.recall("Consulta")
+
+    expander.expand.assert_called_once_with(
+        retriever.retrieve.return_value
+    )
+
+
+@pytest.mark.asyncio
+async def test_recall_selects_expanded_context(contextual_memory):
+
+    memory, _, expander, selector = contextual_memory
+
+    await memory.recall("Consulta")
+
+    selector.select.assert_called_once_with(
+        expander.expand.return_value
+    )
+
+
+@pytest.mark.asyncio
+async def test_recall_returns_selected_context(contextual_memory):
+
+    memory, _, _, selector = contextual_memory
+
+    results = await memory.recall("Consulta")
+
+    assert results == selector.select.return_value
+    assert len(results) == 2
+
+
+@pytest.mark.asyncio
+async def test_recall_preserves_rank_before_expansion(contextual_memory):
+
+    memory, retriever, expander, _ = contextual_memory
+
+    retriever.retrieve.return_value = [
+        {"message_id": 30},
+        {"message_id": 10},
+        {"message_id": 20},
+    ]
+
+    await memory.recall("Consulta")
+
+    expander.expand.assert_called_once_with([
+        {"message_id": 30},
+        {"message_id": 10},
+        {"message_id": 20},
+    ])
+
+
+@pytest.mark.asyncio
+async def test_recall_orders_selected_context(contextual_memory):
+
+    memory, _, _, selector = contextual_memory
+
+    selector.select.return_value = [
+        {"message_id": 30},
+        {"message_id": 10},
+        {"message_id": 20},
+    ]
+
+    results = await memory.recall("Consulta")
+
+    assert [
+        result["message_id"]
+        for result in results
+    ] == [10, 20, 30]
+
+
+@pytest.mark.asyncio
+async def test_expansion_failure_preserves_memories(contextual_memory):
+
+    memory, retriever, expander, selector = contextual_memory
+
+    expander.expand.side_effect = RuntimeError(
+        "Expansion failed"
+    )
+
+    results = await memory.recall("Consulta")
+
+    assert results == retriever.retrieve.return_value
+
+    selector.select.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_selection_failure_preserves_memories(contextual_memory):
+
+    memory, retriever, _, selector = contextual_memory
+
+    selector.select.side_effect = RuntimeError(
+        "Selection failed"
+    )
+
+    results = await memory.recall("Consulta")
+
+    assert results == retriever.retrieve.return_value
+
+
+@pytest.mark.asyncio
+async def test_empty_results_skip_expansion(contextual_memory):
+
+    memory, retriever, expander, selector = contextual_memory
+
+    retriever.retrieve.return_value = []
+
+    results = await memory.recall("Consulta")
+
+    assert results == []
+
+    expander.expand.assert_not_called()
+    selector.select.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_recall_without_context_selector(contextual_memory):
+
+    memory, retriever, expander, selector = contextual_memory
+
+    memory.context_selector = None
+
+    results = await memory.recall("Consulta")
+
+    assert results == retriever.retrieve.return_value
+
+    expander.expand.assert_not_called()
+    selector.select.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_recall_without_context_expander(contextual_memory):
+
+    memory, retriever, expander, selector = contextual_memory
+
+    memory.context_expander = None
+
+    results = await memory.recall("Consulta")
+
+    assert results == retriever.retrieve.return_value
+
+    expander.expand.assert_not_called()
+    selector.select.assert_not_called()
