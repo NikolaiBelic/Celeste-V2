@@ -137,7 +137,65 @@ class Database:
 
                 version = 3
 
-            if version != 3:
+            
+            if version == 3:
+                connection.executescript("""
+                    BEGIN;
+
+                    CREATE TABLE semantic_knowledge (
+                        id INTEGER PRIMARY KEY,
+                        content TEXT NOT NULL
+                            CHECK (length(trim(content)) > 0),
+                        status TEXT NOT NULL DEFAULT 'ACTIVE'
+                            CHECK (
+                                status IN (
+                                    'ACTIVE',
+                                    'HISTORICAL',
+                                    'INVALIDATED',
+                                    'COMPLETED'
+                                )
+                            ),
+                        supersedes_id INTEGER,
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (supersedes_id)
+                            REFERENCES semantic_knowledge(id)
+                            ON DELETE RESTRICT,
+                        CHECK (
+                            supersedes_id IS NULL
+                            OR supersedes_id != id
+                        )
+                    );
+
+                    CREATE INDEX idx_semantic_knowledge_status
+                        ON semantic_knowledge(status);
+
+                    CREATE INDEX idx_semantic_knowledge_supersedes
+                        ON semantic_knowledge(supersedes_id);
+
+                    CREATE TABLE semantic_evidence (
+                        knowledge_id INTEGER NOT NULL,
+                        message_id INTEGER NOT NULL,
+                        PRIMARY KEY (knowledge_id, message_id),
+                        FOREIGN KEY (knowledge_id)
+                            REFERENCES semantic_knowledge(id)
+                            ON DELETE CASCADE,
+                        FOREIGN KEY (message_id)
+                            REFERENCES messages(id)
+                            ON DELETE RESTRICT
+                    );
+
+                    CREATE INDEX idx_semantic_evidence_message
+                        ON semantic_evidence(message_id);
+
+                    PRAGMA user_version = 4;
+
+                    COMMIT;
+                """)
+
+                version = 4
+
+            if version != 4:
                 raise RuntimeError(
                     f"Unsupported database version: {version}"
                 )
+

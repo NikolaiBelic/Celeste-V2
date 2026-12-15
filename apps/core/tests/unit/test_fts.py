@@ -196,6 +196,7 @@ def test_search_returns_no_unrelated_messages(database):
     assert results == []
 
 
+
 def test_migration_from_v2_indexes_existing_messages(database):
     repository = ConversationRepository(database)
     conversation_id = repository.create()
@@ -209,6 +210,9 @@ def test_migration_from_v2_indexes_existing_messages(database):
     with closing(database.connect()) as connection:
         connection.executescript("""
             BEGIN;
+
+            DROP TABLE semantic_evidence;
+            DROP TABLE semantic_knowledge;
 
             DROP TRIGGER messages_fts_insert;
             DROP TRIGGER messages_fts_delete;
@@ -234,4 +238,4 @@ def test_migration_from_v2_indexes_existing_messages(database):
             "PRAGMA user_version"
         ).fetchone()[0]
 
-        assert version == 3
+        assert version == 4
