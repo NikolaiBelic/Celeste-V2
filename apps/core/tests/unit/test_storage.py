@@ -20,7 +20,7 @@ def test_database_initialization(database):
             "PRAGMA user_version"
         ).fetchone()[0]
 
-        assert version == 4
+        assert version == 5
 
     finally:
         connection.close()

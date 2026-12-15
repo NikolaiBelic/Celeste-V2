@@ -390,6 +390,9 @@ def test_migration_from_v3_preserves_existing_memory(database):
         connection.executescript("""
             BEGIN;
 
+            DROP TABLE semantic_proposal_evidence;
+            DROP TABLE semantic_proposals;
+
             DROP TABLE semantic_evidence;
             DROP TABLE semantic_knowledge;
 
@@ -416,7 +419,7 @@ def test_migration_from_v3_preserves_existing_memory(database):
             "PRAGMA user_version"
         ).fetchone()[0]
 
-        assert version == 4
+        assert version == 5
 
         results = connection.execute(
             """

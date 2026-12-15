@@ -194,8 +194,87 @@ class Database:
 
                 version = 4
 
-            if version != 4:
+            
+            if version == 4:
+                connection.executescript("""
+                    BEGIN;
+
+                    CREATE TABLE semantic_proposals (
+                        id INTEGER PRIMARY KEY,
+                        operation TEXT NOT NULL
+                            CHECK (
+                                operation IN (
+                                    'ADD',
+                                    'UPDATE',
+                                    'CORRECT',
+                                    'COMPLETE',
+                                    'DUPLICATE'
+                                )
+                            ),
+                        target_id INTEGER,
+                        content TEXT NOT NULL
+                            CHECK (length(trim(content)) > 0),
+                        status TEXT NOT NULL DEFAULT 'PENDING'
+                            CHECK (
+                                status IN (
+                                    'PENDING',
+                                    'APPLIED',
+                                    'REJECTED'
+                                )
+                            ),
+                        created_at TEXT NOT NULL,
+                        resolved_at TEXT,
+                        resolution_reason TEXT,
+                        FOREIGN KEY (target_id)
+                            REFERENCES semantic_knowledge(id)
+                            ON DELETE RESTRICT,
+                        CHECK (
+                            (operation = 'ADD'
+                                AND target_id IS NULL)
+                            OR
+                            (operation != 'ADD'
+                                AND target_id IS NOT NULL)
+                        ),
+                        CHECK (
+                            (status = 'PENDING'
+                                AND resolved_at IS NULL)
+                            OR
+                            (status != 'PENDING'
+                                AND resolved_at IS NOT NULL)
+                        )
+                    );
+
+                    CREATE INDEX idx_semantic_proposals_status
+                        ON semantic_proposals(status);
+
+                    CREATE INDEX idx_semantic_proposals_target
+                        ON semantic_proposals(target_id);
+
+                    CREATE TABLE semantic_proposal_evidence (
+                        proposal_id INTEGER NOT NULL,
+                        message_id INTEGER NOT NULL,
+                        PRIMARY KEY (proposal_id, message_id),
+                        FOREIGN KEY (proposal_id)
+                            REFERENCES semantic_proposals(id)
+                            ON DELETE CASCADE,
+                        FOREIGN KEY (message_id)
+                            REFERENCES messages(id)
+                            ON DELETE RESTRICT
+                    );
+
+                    CREATE INDEX idx_semantic_proposal_evidence_message
+                        ON semantic_proposal_evidence(message_id);
+
+                    PRAGMA user_version = 5;
+
+                    COMMIT;
+                """)
+
+                version = 5
+
+            if version != 5:
                 raise RuntimeError(
                     f"Unsupported database version: {version}"
                 )
+
 

@@ -89,48 +89,232 @@ class SemanticRepository:
             ],
         )
 
-    def add(
+    @staticmethod
+    def _require_active(connection, knowledge_id: int):
+
+        knowledge = connection.execute(
+            """
+            SELECT *
+            FROM semantic_knowledge
+            WHERE id = ?
+            """,
+            (knowledge_id,),
+        ).fetchone()
+
+        if knowledge is None:
+            raise ValueError(
+                f"Knowledge {knowledge_id} does not exist"
+            )
+
+        if knowledge["status"] != "ACTIVE":
+            raise ValueError(
+                f"Knowledge {knowledge_id} is not active"
+            )
+
+        return knowledge
+
+    # ======================================================
+    # INTERNAL WRITE OPERATIONS
+    # ======================================================
+
+    def _add(
         self,
+        connection,
         content: str,
         message_ids: list[int],
     ) -> int:
 
         content = self._validate_content(content)
 
+        evidence_ids = self._validate_evidence(
+            connection,
+            message_ids,
+        )
+
+        cursor = connection.execute(
+            """
+            INSERT INTO semantic_knowledge (
+                content,
+                status,
+                created_at
+            )
+            VALUES (?, 'ACTIVE', ?)
+            """,
+            (
+                content,
+                self._timestamp(),
+            ),
+        )
+
+        knowledge_id = cursor.lastrowid
+
+        self._insert_evidence(
+            connection,
+            knowledge_id,
+            evidence_ids,
+        )
+
+        return knowledge_id
+
+    def _add_evidence(
+        self,
+        connection,
+        knowledge_id: int,
+        message_ids: list[int],
+    ) -> None:
+
+        self._require_active(
+            connection,
+            knowledge_id,
+        )
+
+        evidence_ids = self._validate_evidence(
+            connection,
+            message_ids,
+        )
+
+        self._insert_evidence(
+            connection,
+            knowledge_id,
+            evidence_ids,
+        )
+
+    def _revise(
+        self,
+        connection,
+        knowledge_id: int,
+        content: str,
+        message_ids: list[int],
+        *,
+        operation: str,
+    ) -> int:
+
+        content = self._validate_content(content)
+
+        if operation not in self.REVISION_STATUSES:
+            raise ValueError(
+                f"Unsupported revision operation: {operation}"
+            )
+
+        previous_status = self.REVISION_STATUSES[operation]
+
+        previous = self._require_active(
+            connection,
+            knowledge_id,
+        )
+
+        if previous["content"] == content:
+            raise ValueError(
+                "Revision must contain different knowledge"
+            )
+
+        evidence_ids = self._validate_evidence(
+            connection,
+            message_ids,
+        )
+
+        connection.execute(
+            """
+            UPDATE semantic_knowledge
+            SET status = ?
+            WHERE id = ?
+            """,
+            (
+                previous_status,
+                knowledge_id,
+            ),
+        )
+
+        cursor = connection.execute(
+            """
+            INSERT INTO semantic_knowledge (
+                content,
+                status,
+                supersedes_id,
+                created_at
+            )
+            VALUES (?, 'ACTIVE', ?, ?)
+            """,
+            (
+                content,
+                knowledge_id,
+                self._timestamp(),
+            ),
+        )
+
+        new_knowledge_id = cursor.lastrowid
+
+        self._insert_evidence(
+            connection,
+            new_knowledge_id,
+            evidence_ids,
+        )
+
+        return new_knowledge_id
+
+    # ======================================================
+    # PUBLIC WRITE OPERATIONS
+    # ======================================================
+
+    def add(
+        self,
+        content: str,
+        message_ids: list[int],
+    ) -> int:
+
         with closing(self.database.connect()) as connection:
             with connection:
 
                 connection.execute("BEGIN IMMEDIATE")
 
-                evidence_ids = self._validate_evidence(
+                return self._add(
                     connection,
+                    content,
                     message_ids,
                 )
 
-                cursor = connection.execute(
-                    """
-                    INSERT INTO semantic_knowledge (
-                        content,
-                        status,
-                        created_at
-                    )
-                    VALUES (?, 'ACTIVE', ?)
-                    """,
-                    (
-                        content,
-                        self._timestamp(),
-                    ),
-                )
+    def add_evidence(
+        self,
+        knowledge_id: int,
+        message_ids: list[int],
+    ) -> None:
 
-                knowledge_id = cursor.lastrowid
+        with closing(self.database.connect()) as connection:
+            with connection:
 
-                self._insert_evidence(
+                connection.execute("BEGIN IMMEDIATE")
+
+                self._add_evidence(
                     connection,
                     knowledge_id,
-                    evidence_ids,
+                    message_ids,
                 )
 
-                return knowledge_id
+    def revise(
+        self,
+        knowledge_id: int,
+        content: str,
+        message_ids: list[int],
+        *,
+        operation: str,
+    ) -> int:
+
+        with closing(self.database.connect()) as connection:
+            with connection:
+
+                connection.execute("BEGIN IMMEDIATE")
+
+                return self._revise(
+                    connection,
+                    knowledge_id,
+                    content,
+                    message_ids,
+                    operation=operation,
+                )
+
+    # ======================================================
+    # READ OPERATIONS
+    # ======================================================
 
     def get(self, knowledge_id: int) -> dict | None:
 
@@ -187,136 +371,3 @@ class SemanticRepository:
             ).fetchall()
 
             return [dict(row) for row in rows]
-
-    def add_evidence(
-        self,
-        knowledge_id: int,
-        message_ids: list[int],
-    ) -> None:
-
-        with closing(self.database.connect()) as connection:
-            with connection:
-
-                connection.execute("BEGIN IMMEDIATE")
-
-                knowledge = connection.execute(
-                    """
-                    SELECT id, status
-                    FROM semantic_knowledge
-                    WHERE id = ?
-                    """,
-                    (knowledge_id,),
-                ).fetchone()
-
-                if knowledge is None:
-                    raise ValueError(
-                        f"Knowledge {knowledge_id} does not exist"
-                    )
-
-                if knowledge["status"] != "ACTIVE":
-                    raise ValueError(
-                        "Evidence can only be added "
-                        "to active knowledge"
-                    )
-
-                evidence_ids = self._validate_evidence(
-                    connection,
-                    message_ids,
-                )
-
-                self._insert_evidence(
-                    connection,
-                    knowledge_id,
-                    evidence_ids,
-                )
-
-    def revise(
-        self,
-        knowledge_id: int,
-        content: str,
-        message_ids: list[int],
-        *,
-        operation: str,
-    ) -> int:
-
-        content = self._validate_content(content)
-
-        if operation not in self.REVISION_STATUSES:
-            raise ValueError(
-                f"Unsupported revision operation: {operation}"
-            )
-
-        previous_status = self.REVISION_STATUSES[operation]
-
-        with closing(self.database.connect()) as connection:
-            with connection:
-
-                connection.execute("BEGIN IMMEDIATE")
-
-                previous = connection.execute(
-                    """
-                    SELECT *
-                    FROM semantic_knowledge
-                    WHERE id = ?
-                    """,
-                    (knowledge_id,),
-                ).fetchone()
-
-                if previous is None:
-                    raise ValueError(
-                        f"Knowledge {knowledge_id} does not exist"
-                    )
-
-                if previous["status"] != "ACTIVE":
-                    raise ValueError(
-                        "Only active knowledge can be revised"
-                    )
-
-                if previous["content"] == content:
-                    raise ValueError(
-                        "Revision must contain different knowledge"
-                    )
-
-                evidence_ids = self._validate_evidence(
-                    connection,
-                    message_ids,
-                )
-
-                connection.execute(
-                    """
-                    UPDATE semantic_knowledge
-                    SET status = ?
-                    WHERE id = ?
-                    """,
-                    (
-                        previous_status,
-                        knowledge_id,
-                    ),
-                )
-
-                cursor = connection.execute(
-                    """
-                    INSERT INTO semantic_knowledge (
-                        content,
-                        status,
-                        supersedes_id,
-                        created_at
-                    )
-                    VALUES (?, 'ACTIVE', ?, ?)
-                    """,
-                    (
-                        content,
-                        knowledge_id,
-                        self._timestamp(),
-                    ),
-                )
-
-                new_knowledge_id = cursor.lastrowid
-
-                self._insert_evidence(
-                    connection,
-                    new_knowledge_id,
-                    evidence_ids,
-                )
-
-                return new_knowledge_id
