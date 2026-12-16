@@ -4,7 +4,7 @@ import pytest
 from contextlib import closing
 
 from celeste.storage.database import Database
-from celeste.storage.conversations import ConversationRepository
+from celeste.memory.episodic.repository import ConversationRepository
 
 
 @pytest.fixture

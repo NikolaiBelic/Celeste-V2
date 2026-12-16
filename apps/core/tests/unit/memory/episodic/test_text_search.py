@@ -2,8 +2,8 @@
 import pytest
 
 from celeste.storage.database import Database
-from celeste.storage.conversations import ConversationRepository
-from celeste.memory.text_search import TextSearch
+from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.episodic.text_search import TextSearch
 
 
 @pytest.fixture

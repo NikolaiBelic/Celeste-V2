@@ -1,4 +1,4 @@
-from celeste.storage.conversations import ConversationRepository
+from celeste.memory.episodic.repository import ConversationRepository
 
 
 class ContextExpander:

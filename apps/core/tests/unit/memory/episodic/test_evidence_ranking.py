@@ -3,8 +3,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from celeste.embeddings.search import SemanticSearch
-from celeste.memory.retriever import MemoryRetriever
+from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.retriever import MemoryRetriever
 
 
 def make_result(message_id, content, score):

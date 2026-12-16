@@ -1,6 +1,6 @@
 
-from celeste.embeddings.search import SemanticSearch
-from celeste.memory.diversity import diversify_results
+from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.diversity import diversify_results
 
 
 class MemoryRetriever:

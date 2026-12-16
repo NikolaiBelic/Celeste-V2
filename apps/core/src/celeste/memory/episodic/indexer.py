@@ -1,5 +1,5 @@
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
-from celeste.storage.embeddings import EmbeddingRepository
+from celeste.memory.episodic.embedding_repository import EmbeddingRepository
 
 
 class MemoryIndexer:

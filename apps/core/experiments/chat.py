@@ -8,16 +8,16 @@ from celeste.core.assistant import Celeste
 from celeste.providers import create_provider
 from celeste.config import load_settings
 from celeste.storage.database import Database
-from celeste.storage.conversations import ConversationRepository
-from celeste.storage.embeddings import EmbeddingRepository
+from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.episodic.embedding_repository import EmbeddingRepository
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
-from celeste.embeddings.search import SemanticSearch
-from celeste.memory.recall import MemoryRecall
-from celeste.memory.indexer import MemoryIndexer
-from celeste.memory.planner import QueryPlanner
-from celeste.memory.retriever import MemoryRetriever
-from celeste.memory.context_expander import ContextExpander
-from celeste.memory.context_selector import ContextSelector
+from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.recall import MemoryRecall
+from celeste.memory.episodic.indexer import MemoryIndexer
+from celeste.memory.retrieval.planner import QueryPlanner
+from celeste.memory.episodic.retriever import MemoryRetriever
+from celeste.memory.episodic.context_expander import ContextExpander
+from celeste.memory.episodic.context_selector import ContextSelector
 
 
 async def main():

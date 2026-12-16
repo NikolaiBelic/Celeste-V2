@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from celeste.memory.indexer import MemoryIndexer
+from celeste.memory.episodic.indexer import MemoryIndexer
 
 
 @pytest.fixture

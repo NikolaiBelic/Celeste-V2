@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from celeste.providers.fake import FakeLLMProvider
-from celeste.memory.planner import QueryPlanner
+from celeste.memory.retrieval.planner import QueryPlanner
 
 
 @pytest.fixture

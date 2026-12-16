@@ -1,6 +1,6 @@
 
-from celeste.embeddings.search import SemanticSearch
-from celeste.memory.text_search import TextSearch
+from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.text_search import TextSearch
 
 
 class HybridSearch:

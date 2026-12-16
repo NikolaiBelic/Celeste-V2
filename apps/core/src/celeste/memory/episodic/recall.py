@@ -2,12 +2,12 @@
 import logging
 
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
-from celeste.embeddings.search import SemanticSearch
-from celeste.memory.hybrid_search import HybridSearch
-from celeste.memory.planner import QueryPlanner
-from celeste.memory.retriever import MemoryRetriever
-from celeste.memory.context_expander import ContextExpander
-from celeste.memory.context_selector import ContextSelector
+from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.hybrid_search import HybridSearch
+from celeste.memory.retrieval.planner import QueryPlanner
+from celeste.memory.episodic.retriever import MemoryRetriever
+from celeste.memory.episodic.context_expander import ContextExpander
+from celeste.memory.episodic.context_selector import ContextSelector
 
 
 logger = logging.getLogger(__name__)

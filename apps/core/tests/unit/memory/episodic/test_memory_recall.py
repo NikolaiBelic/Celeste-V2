@@ -1,13 +1,13 @@
 from unittest.mock import AsyncMock, Mock
 
-from celeste.memory.planner import QueryPlan, QueryPlanner
-from celeste.memory.retriever import MemoryRetriever
-from celeste.memory.context_expander import ContextExpander
-from celeste.memory.context_selector import ContextSelector
+from celeste.memory.retrieval.planner import QueryPlan, QueryPlanner
+from celeste.memory.episodic.retriever import MemoryRetriever
+from celeste.memory.episodic.context_expander import ContextExpander
+from celeste.memory.episodic.context_selector import ContextSelector
 
 import pytest
 
-from celeste.memory.recall import MemoryRecall
+from celeste.memory.episodic.recall import MemoryRecall
 
 
 @pytest.fixture

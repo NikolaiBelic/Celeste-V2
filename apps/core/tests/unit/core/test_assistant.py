@@ -3,7 +3,7 @@ import pytest
 from celeste.core.assistant import Celeste
 from celeste.providers.fake import FakeLLMProvider
 from celeste.storage.database import Database
-from celeste.storage.conversations import ConversationRepository
+from celeste.memory.episodic.repository import ConversationRepository
 from unittest.mock import AsyncMock, Mock
 
 

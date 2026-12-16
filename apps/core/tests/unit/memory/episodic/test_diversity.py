@@ -1,7 +1,7 @@
 
 import pytest
 
-from celeste.memory.diversity import diversify_results
+from celeste.memory.episodic.diversity import diversify_results
 
 
 def make_result(message_id, content, role="user"):

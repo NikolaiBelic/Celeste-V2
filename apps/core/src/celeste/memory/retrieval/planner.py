@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from celeste.providers import LLMProvider
-from celeste.memory.temporal import TemporalResolver
+from celeste.memory.retrieval.temporal import TemporalResolver
 
 
 logger = logging.getLogger(__name__)

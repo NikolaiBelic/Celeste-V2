@@ -1,8 +1,8 @@
 import pytest
 
 from celeste.storage.database import Database
-from celeste.storage.conversations import ConversationRepository
-from celeste.storage.embeddings import EmbeddingRepository
+from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.episodic.embedding_repository import EmbeddingRepository
 
 
 @pytest.fixture

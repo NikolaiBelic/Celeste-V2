@@ -1,9 +1,9 @@
 import logging
 
 from celeste.providers import LLMProvider, Message
-from celeste.storage.conversations import ConversationRepository
-from celeste.memory.recall import MemoryRecall
-from celeste.memory.indexer import MemoryIndexer
+from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.episodic.recall import MemoryRecall
+from celeste.memory.episodic.indexer import MemoryIndexer
 
 
 logger = logging.getLogger(__name__)

@@ -3,7 +3,7 @@ from datetime import datetime
 
 import pytest
 
-from celeste.memory.temporal import TemporalResolver
+from celeste.memory.retrieval.temporal import TemporalResolver
 
 
 @pytest.fixture

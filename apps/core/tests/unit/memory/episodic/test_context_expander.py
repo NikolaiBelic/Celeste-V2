@@ -2,8 +2,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from celeste.storage.conversations import ConversationRepository
-from celeste.memory.context_expander import ContextExpander
+from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.episodic.context_expander import ContextExpander
 
 
 @pytest.fixture

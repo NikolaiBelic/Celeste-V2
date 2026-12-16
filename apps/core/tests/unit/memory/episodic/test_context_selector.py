@@ -1,6 +1,6 @@
 import pytest
 
-from celeste.memory.context_selector import ContextSelector
+from celeste.memory.episodic.context_selector import ContextSelector
 
 
 def make_message(message_id, role="user"):
