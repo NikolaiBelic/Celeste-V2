@@ -6,6 +6,7 @@ from time import perf_counter
 
 from celeste.core.assistant import Celeste
 from celeste.providers import create_provider
+from celeste.config import load_settings
 from celeste.storage.database import Database
 from celeste.storage.conversations import ConversationRepository
 from celeste.storage.embeddings import EmbeddingRepository
@@ -20,16 +21,19 @@ from celeste.memory.context_selector import ContextSelector
 
 
 async def main():
+    settings = load_settings()
+
     logging.basicConfig(
         level=logging.WARNING,
-        format="%(message)s",
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        datefmt="%H:%M:%S",
     )
 
-    logging.getLogger(
-        "celeste.core.assistant"
-    ).setLevel(logging.DEBUG)
+    logging.getLogger("celeste").setLevel(
+        settings.log_level
+    )
 
-    database = Database("data/celeste.db")
+    database = Database(settings.database_path)
     database.initialize()
 
     repository = ConversationRepository(database)
@@ -77,6 +81,9 @@ async def main():
 
     print("=" * 60)
     print("CELESTE V3")
+    print(f"Entorno: {settings.environment.upper()}")
+    print(f"Base de datos: {settings.database_path}")
+    print(f"Nivel de logging: {settings.log_level}")
     print(f"Conversación: {celeste.conversation_id}")
     print("Comandos: /new, /exit")
     print("=" * 60)
