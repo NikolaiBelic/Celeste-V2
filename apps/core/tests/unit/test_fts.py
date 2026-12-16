@@ -211,12 +211,6 @@ def test_migration_from_v2_indexes_existing_messages(database):
         connection.executescript("""
             BEGIN;
 
-            DROP TABLE semantic_proposal_evidence;
-            DROP TABLE semantic_proposals;
-
-            DROP TABLE semantic_evidence;
-            DROP TABLE semantic_knowledge;
-
             DROP TRIGGER messages_fts_insert;
             DROP TRIGGER messages_fts_delete;
             DROP TRIGGER messages_fts_update;
@@ -241,4 +235,4 @@ def test_migration_from_v2_indexes_existing_messages(database):
             "PRAGMA user_version"
         ).fetchone()[0]
 
-        assert version == 5
+        assert version == 3
