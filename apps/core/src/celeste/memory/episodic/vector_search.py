@@ -7,13 +7,14 @@ from celeste.storage.database import Database
 from celeste.embeddings.similarity import cosine_similarity
 
 
-class SemanticSearch:
+class VectorSearch:
 
     def __init__(self, database: Database) -> None:
         self.database = database
 
     def search(
         self,
+        users_id: int,
         vector: list[float],
         model: str,
         limit: int = 5,
@@ -22,28 +23,37 @@ class SemanticSearch:
     ) -> list[dict]:
 
         if not vector:
-            raise ValueError("Query embedding cannot be empty")
+            raise ValueError(
+                "Query embedding cannot be empty"
+            )
 
         if limit <= 0:
-            raise ValueError("Search limit must be positive")
+            raise ValueError(
+                "Search limit must be positive"
+            )
 
         sql = """
             SELECT
                 m.id,
-                m.conversation_id,
+                m.users_id,
                 m.role,
                 m.content,
                 m.created_at,
                 e.dimensions,
                 e.vector
-            FROM message_embeddings e
-            INNER JOIN messages m
-                ON m.id = e.message_id
-            WHERE e.model = ?
+            FROM episodic_embeddings AS e
+            INNER JOIN episodic_messages AS m
+                ON m.id = e.episodic_messages_id
+            WHERE m.users_id = ?
+              AND e.model = ?
               AND e.dimensions = ?
         """
 
-        parameters = [model, len(vector)]
+        parameters = [
+            users_id,
+            model,
+            len(vector),
+        ]
 
         if date_from is not None:
             sql += " AND m.created_at >= ?"
@@ -63,6 +73,7 @@ class SemanticSearch:
             )
 
             for row in rows:
+
                 stored_vector = list(
                     struct.unpack(
                         f"<{row['dimensions']}f",
@@ -77,7 +88,7 @@ class SemanticSearch:
 
                 results.append({
                     "message_id": row["id"],
-                    "conversation_id": row["conversation_id"],
+                    "users_id": row["users_id"],
                     "role": row["role"],
                     "content": row["content"],
                     "created_at": row["created_at"],

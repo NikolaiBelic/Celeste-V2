@@ -1,5 +1,5 @@
 
-from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.text_search import TextSearch
 
 
@@ -7,7 +7,7 @@ class HybridSearch:
 
     def __init__(
         self,
-        semantic_search: SemanticSearch,
+        vector_search: VectorSearch,
         text_search: TextSearch,
         rank_constant: int = 60,
     ) -> None:
@@ -15,12 +15,13 @@ class HybridSearch:
         if rank_constant <= 0:
             raise ValueError("Rank constant must be positive")
 
-        self.semantic_search = semantic_search
+        self.vector_search = vector_search
         self.text_search = text_search
         self.rank_constant = rank_constant
 
     def search(
         self,
+        users_id: int,
         query: str,
         vector: list[float],
         model: str,
@@ -32,22 +33,30 @@ class HybridSearch:
 
         candidate_limit = limit * 3
 
-        semantic_results = self.semantic_search.search(
+        vector_results = self.vector_search.search(
+            users_id,
             vector,
             model=model,
             limit=candidate_limit,
         )
 
         text_results = self.text_search.search(
+            users_id,
             query,
             limit=candidate_limit,
         )
 
         combined = {}
 
-        for results in (semantic_results, text_results):
+        for results in (vector_results, text_results):
 
             for rank, result in enumerate(results, start=1):
+
+                if result["users_id"] != users_id:
+                    raise RuntimeError(
+                        "Search returned a message "
+                        "belonging to another user"
+                    )
 
                 message_id = result["message_id"]
 

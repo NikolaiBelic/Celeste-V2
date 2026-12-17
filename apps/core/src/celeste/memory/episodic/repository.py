@@ -1,3 +1,4 @@
+
 from contextlib import closing
 from datetime import datetime, timezone
 from typing import Literal
@@ -5,96 +6,131 @@ from typing import Literal
 from celeste.storage.database import Database
 
 
-class ConversationRepository:
+class EpisodicRepository:
 
     def __init__(self, database: Database) -> None:
         self.database = database
 
-    def create(self) -> int:
-        created_at = datetime.now(timezone.utc).isoformat()
-
-        with closing(self.database.connect()) as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO conversations (created_at)
-                VALUES (?)
-                """,
-                (created_at,),
-            )
-
-            connection.commit()
-
-            return cursor.lastrowid
-
     def add_message(
         self,
-        conversation_id: int,
+        users_id: int,
         role: Literal["user", "assistant"],
         content: str,
     ) -> int:
+
         created_at = datetime.now(timezone.utc).isoformat()
 
         with closing(self.database.connect()) as connection:
+
             cursor = connection.execute(
                 """
-                INSERT INTO messages (
-                    conversation_id,
+                INSERT INTO episodic_messages (
+                    users_id,
                     role,
                     content,
                     created_at
                 )
                 VALUES (?, ?, ?, ?)
                 """,
-                (conversation_id, role, content, created_at),
+                (users_id, role, content, created_at),
             )
 
             connection.commit()
 
             return cursor.lastrowid
 
+    def get_message(
+        self,
+        users_id: int,
+        message_id: int,
+    ) -> dict | None:
+
+        with closing(self.database.connect()) as connection:
+
+            row = connection.execute(
+                """
+                SELECT
+                    id,
+                    users_id,
+                    role,
+                    content,
+                    created_at
+                FROM episodic_messages
+                WHERE users_id = ?
+                  AND id = ?
+                """,
+                (users_id, message_id),
+            ).fetchone()
+
+        if row is None:
+            return None
+
+        return dict(row)
+
     def get_messages(
         self,
-        conversation_id: int,
+        users_id: int,
     ) -> list[dict]:
 
         with closing(self.database.connect()) as connection:
+
             rows = connection.execute(
                 """
-                SELECT id, conversation_id, role,
-                       content, created_at
-                FROM messages
-                WHERE conversation_id = ?
+                SELECT
+                    id,
+                    users_id,
+                    role,
+                    content,
+                    created_at
+                FROM episodic_messages
+                WHERE users_id = ?
                 ORDER BY id ASC
                 """,
-                (conversation_id,),
+                (users_id,),
             ).fetchall()
 
-            return [dict(row) for row in rows]
+        return [dict(row) for row in rows]
 
     def get_recent_messages(
         self,
-        conversation_id: int,
+        users_id: int,
         limit: int = 20,
     ) -> list[dict]:
 
+        if limit < 0:
+            raise ValueError(
+                "Message limit must be non-negative"
+            )
+
+        if limit == 0:
+            return []
+
         with closing(self.database.connect()) as connection:
+
             rows = connection.execute(
                 """
-                SELECT id, conversation_id, role,
-                       content, created_at
-                FROM messages
-                WHERE conversation_id = ?
+                SELECT
+                    id,
+                    users_id,
+                    role,
+                    content,
+                    created_at
+                FROM episodic_messages
+                WHERE users_id = ?
                 ORDER BY id DESC
                 LIMIT ?
                 """,
-                (conversation_id, limit),
+                (users_id, limit),
             ).fetchall()
 
-            return [dict(row) for row in reversed(rows)]
-
+        return [
+            dict(row)
+            for row in reversed(rows)
+        ]
 
     def get_message_context(
         self,
+        users_id: int,
         message_id: int,
         before: int = 2,
         after: int = 2,
@@ -109,29 +145,38 @@ class ConversationRepository:
 
             target = connection.execute(
                 """
-                SELECT *
-                FROM messages
-                WHERE id = ?
+                SELECT
+                    id,
+                    users_id,
+                    role,
+                    content,
+                    created_at
+                FROM episodic_messages
+                WHERE users_id = ?
+                  AND id = ?
                 """,
-                (message_id,),
+                (users_id, message_id),
             ).fetchone()
 
             if target is None:
                 return []
 
-            conversation_id = target["conversation_id"]
-
             previous = connection.execute(
                 """
-                SELECT *
-                FROM messages
-                WHERE conversation_id = ?
+                SELECT
+                    id,
+                    users_id,
+                    role,
+                    content,
+                    created_at
+                FROM episodic_messages
+                WHERE users_id = ?
                   AND id < ?
                 ORDER BY id DESC
                 LIMIT ?
                 """,
                 (
-                    conversation_id,
+                    users_id,
                     message_id,
                     before,
                 ),
@@ -139,15 +184,20 @@ class ConversationRepository:
 
             following = connection.execute(
                 """
-                SELECT *
-                FROM messages
-                WHERE conversation_id = ?
+                SELECT
+                    id,
+                    users_id,
+                    role,
+                    content,
+                    created_at
+                FROM episodic_messages
+                WHERE users_id = ?
                   AND id > ?
                 ORDER BY id ASC
                 LIMIT ?
                 """,
                 (
-                    conversation_id,
+                    users_id,
                     message_id,
                     after,
                 ),

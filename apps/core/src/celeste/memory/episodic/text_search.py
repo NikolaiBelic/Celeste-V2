@@ -13,12 +13,15 @@ class TextSearch:
 
     def search(
         self,
+        users_id: int,
         query: str,
         limit: int = 5,
     ) -> list[dict]:
 
         if limit <= 0:
-            raise ValueError("Search limit must be positive")
+            raise ValueError(
+                "Search limit must be positive"
+            )
 
         terms = re.findall(r"[^\W_]+", query)
 
@@ -34,23 +37,29 @@ class TextSearch:
         )
 
         with closing(self.database.connect()) as connection:
+
             rows = connection.execute(
                 """
                 SELECT
                     m.id AS message_id,
-                    m.conversation_id,
+                    m.users_id,
                     m.role,
                     m.content,
                     m.created_at,
-                    bm25(messages_fts) AS score
-                FROM messages_fts
-                INNER JOIN messages m
-                    ON m.id = messages_fts.rowid
-                WHERE messages_fts MATCH ?
+                    bm25(episodic_messages_fts) AS score
+                FROM episodic_messages_fts
+                INNER JOIN episodic_messages AS m
+                    ON m.id = episodic_messages_fts.rowid
+                WHERE episodic_messages_fts MATCH ?
+                  AND m.users_id = ?
                 ORDER BY score ASC, m.id DESC
                 LIMIT ?
                 """,
-                (fts_query, limit),
+                (
+                    fts_query,
+                    users_id,
+                    limit,
+                ),
             ).fetchall()
 
         return [dict(row) for row in rows]

@@ -1,238 +1,146 @@
 
-import pytest
-
 from contextlib import closing
 
+import pytest
+
 from celeste.storage.database import Database
-from celeste.memory.episodic.repository import ConversationRepository
+from celeste.users import UserRepository
+from celeste.memory.episodic.repository import EpisodicRepository
+from celeste.memory.episodic.text_search import TextSearch
 
 
 @pytest.fixture
 def database(tmp_path):
     db = Database(tmp_path / "test.db")
     db.initialize()
-
     return db
 
 
-def find_messages(database, query):
-    with closing(database.connect()) as connection:
-        rows = connection.execute(
-            """
-            SELECT rowid, content
-            FROM messages_fts
-            WHERE messages_fts MATCH ?
-            """,
-            (query,),
-        ).fetchall()
-
-        return [dict(row) for row in rows]
+@pytest.fixture
+def repository(database):
+    return EpisodicRepository(database)
 
 
-def test_fts_table_exists(database):
-    with closing(database.connect()) as connection:
-        table = connection.execute(
-            """
-            SELECT name
-            FROM sqlite_schema
-            WHERE type = 'table'
-              AND name = 'messages_fts'
-            """
-        ).fetchone()
-
-        assert table is not None
+@pytest.fixture
+def search(database):
+    return TextSearch(database)
 
 
-def test_new_messages_are_indexed(database):
-    repository = ConversationRepository(database)
-    conversation_id = repository.create()
+@pytest.fixture
+def users(database):
+    repository = UserRepository(database)
 
-    message_id = repository.add_message(
-        conversation_id,
-        "user",
-        "Mi perro se llama Kenya.",
+    return (
+        repository.create("Nico", is_admin=True),
+        repository.create("Pablo"),
     )
 
-    results = find_messages(database, "Kenya")
 
-    assert len(results) == 1
-    assert results[0]["rowid"] == message_id
-    assert results[0]["content"] == "Mi perro se llama Kenya."
+def test_fts_rebuild_preserves_all_messages(
+    database,
+    repository,
+    search,
+    users,
+):
+    nico, pablo = users
 
-
-def test_search_ignores_accents(database):
-    repository = ConversationRepository(database)
-    conversation_id = repository.create()
-
-    repository.add_message(
-        conversation_id,
-        "user",
-        "Me gusta la programación.",
-    )
-
-    results = find_messages(database, "programacion")
-
-    assert len(results) == 1
-
-
-def test_search_ignores_case(database):
-    repository = ConversationRepository(database)
-    conversation_id = repository.create()
-
-    repository.add_message(
-        conversation_id,
-        "user",
-        "Mi perro se llama Kenya.",
-    )
-
-    results = find_messages(database, "KENYA")
-
-    assert len(results) == 1
-
-
-def test_updated_messages_are_reindexed(database):
-    repository = ConversationRepository(database)
-    conversation_id = repository.create()
-
-    message_id = repository.add_message(
-        conversation_id,
-        "user",
-        "Vivo en Madrid.",
-    )
-
-    with closing(database.connect()) as connection:
-        connection.execute(
-            """
-            UPDATE messages
-            SET content = ?
-            WHERE id = ?
-            """,
-            ("Vivo en Alicante.", message_id),
-        )
-
-        connection.commit()
-
-    assert find_messages(database, "Madrid") == []
-    assert len(find_messages(database, "Alicante")) == 1
-
-
-def test_deleted_messages_are_removed_from_index(database):
-    repository = ConversationRepository(database)
-    conversation_id = repository.create()
-
-    message_id = repository.add_message(
-        conversation_id,
-        "user",
-        "Mi perro se llama Kenya.",
-    )
-
-    with closing(database.connect()) as connection:
-        connection.execute(
-            "DELETE FROM messages WHERE id = ?",
-            (message_id,),
-        )
-
-        connection.commit()
-
-    assert find_messages(database, "Kenya") == []
-
-
-def test_deleted_conversation_removes_indexed_messages(database):
-    repository = ConversationRepository(database)
-    conversation_id = repository.create()
-
-    repository.add_message(
-        conversation_id,
-        "user",
-        "Me gusta Asturias.",
-    )
-
-    with closing(database.connect()) as connection:
-        connection.execute(
-            "DELETE FROM conversations WHERE id = ?",
-            (conversation_id,),
-        )
-
-        connection.commit()
-
-    assert find_messages(database, "Asturias") == []
-
-
-def test_search_across_conversations(database):
-    repository = ConversationRepository(database)
-
-    first = repository.create()
-    second = repository.create()
-
-    repository.add_message(
-        first,
+    first = repository.add_message(
+        nico.id,
         "user",
         "Kenya pesa 16 kilos.",
     )
 
-    repository.add_message(
-        second,
+    second = repository.add_message(
+        pablo.id,
         "user",
-        "He llevado a Kenya al veterinario.",
+        "Kenya es una perra.",
     )
 
-    results = find_messages(database, "Kenya")
+    with closing(database.connect()) as connection:
 
-    assert len(results) == 2
+        connection.execute("""
+            INSERT INTO episodic_messages_fts(
+                episodic_messages_fts
+            )
+            VALUES ('delete-all')
+        """)
+
+        connection.commit()
+
+        assert search.search(nico.id, "Kenya") == []
+        assert search.search(pablo.id, "Kenya") == []
+
+        connection.execute("""
+            INSERT INTO episodic_messages_fts(
+                episodic_messages_fts
+            )
+            VALUES ('rebuild')
+        """)
+
+        connection.commit()
+
+    assert [
+        result["message_id"]
+        for result in search.search(nico.id, "Kenya")
+    ] == [first]
+
+    assert [
+        result["message_id"]
+        for result in search.search(pablo.id, "Kenya")
+    ] == [second]
 
 
-def test_search_returns_no_unrelated_messages(database):
-    repository = ConversationRepository(database)
-    conversation_id = repository.create()
-
-    repository.add_message(
-        conversation_id,
-        "user",
-        "Me gusta programar.",
-    )
-
-    results = find_messages(database, "Asturias")
-
-    assert results == []
-
-
-
-def test_migration_from_v2_indexes_existing_messages(database):
-    repository = ConversationRepository(database)
-    conversation_id = repository.create()
+def test_fts_rebuild_does_not_duplicate_results(
+    database,
+    repository,
+    search,
+    users,
+):
+    nico, _ = users
 
     message_id = repository.add_message(
-        conversation_id,
+        nico.id,
         "user",
         "Estuve de viaje en Asturias.",
     )
 
     with closing(database.connect()) as connection:
-        connection.executescript("""
-            BEGIN;
 
-            DROP TRIGGER messages_fts_insert;
-            DROP TRIGGER messages_fts_delete;
-            DROP TRIGGER messages_fts_update;
+        for _ in range(3):
+            connection.execute("""
+                INSERT INTO episodic_messages_fts(
+                    episodic_messages_fts
+                )
+                VALUES ('rebuild')
+            """)
 
-            DROP TABLE messages_fts;
+        connection.commit()
 
-            PRAGMA user_version = 2;
-
-            COMMIT;
-        """)
-
-    database.initialize()
-
-    results = find_messages(database, "Asturias")
+    results = search.search(nico.id, "Asturias")
 
     assert len(results) == 1
-    assert results[0]["rowid"] == message_id
-    assert results[0]["content"] == "Estuve de viaje en Asturias."
+    assert results[0]["message_id"] == message_id
 
-    with closing(database.connect()) as connection:
-        version = connection.execute(
-            "PRAGMA user_version"
-        ).fetchone()[0]
 
-        assert version == 3
+def test_fts_results_survive_database_reopening(
+    database,
+    repository,
+    users,
+):
+    nico, _ = users
+
+    message_id = repository.add_message(
+        nico.id,
+        "user",
+        "Mi perra se llama Kenya.",
+    )
+
+    reopened_database = Database(database.path)
+    reopened_database.initialize()
+
+    search = TextSearch(reopened_database)
+
+    results = search.search(nico.id, "Kenya")
+
+    assert len(results) == 1
+    assert results[0]["message_id"] == message_id

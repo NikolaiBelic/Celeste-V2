@@ -14,6 +14,7 @@ class MemoryIndexer:
 
     async def index(
         self,
+        users_id: int,
         message_id: int,
         content: str,
     ) -> None:
@@ -22,6 +23,7 @@ class MemoryIndexer:
             return
 
         existing = self.repository.get(
+            users_id,
             message_id,
             self.embeddings.model,
         )
@@ -37,6 +39,7 @@ class MemoryIndexer:
             )
 
         self.repository.save(
+            users_id,
             message_id,
             self.embeddings.model,
             vectors[0],
