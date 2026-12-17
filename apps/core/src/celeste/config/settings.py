@@ -37,6 +37,10 @@ class Settings:
         return self.data_dir / filename
 
     @property
+    def memory_dir(self) -> Path:
+        return self.data_dir / "memories"
+
+    @property
     def log_dir(self) -> Path:
         return self.data_dir / "logs"
 

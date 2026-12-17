@@ -89,15 +89,19 @@ def test_environments_are_isolated(monkeypatch):
     assert dev.log_dir != prod.log_dir
     assert dev.backup_dir != prod.backup_dir
 
-def test_database_environment_isolation(monkeypatch):
+def test_database_environment_isolation(monkeypatch, tmp_path):
     from contextlib import closing
     from celeste.storage.database import Database
+
+    monkeypatch.setenv("CELESTE_DATA_DIR", str(tmp_path))
 
     monkeypatch.setenv("CELESTE_ENV", "dev")
     dev_settings = load_settings()
 
     monkeypatch.setenv("CELESTE_ENV", "prod")
     prod_settings = load_settings()
+
+    assert dev_settings.database_path != prod_settings.database_path
 
     dev_db = Database(dev_settings.database_path)
     prod_db = Database(prod_settings.database_path)
@@ -107,30 +111,65 @@ def test_database_environment_isolation(monkeypatch):
 
     with closing(dev_db.connect()) as connection:
         connection.execute(
-            "INSERT INTO conversations (created_at) VALUES (?)",
-            ("2026-12-16T19:55:00",),
+            """
+            INSERT INTO users (
+                display_name,
+                is_admin,
+                created_at,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                "Nico",
+                1,
+                "2026-12-17T20:00:00+00:00",
+                "2026-12-17T20:00:00+00:00",
+            ),
         )
+
         connection.commit()
+
+        assert connection.execute(
+            "SELECT COUNT(*) FROM users"
+        ).fetchone()[0] == 1
 
     with closing(prod_db.connect()) as connection:
-        count = connection.execute(
-            "SELECT COUNT(*) FROM conversations"
-        ).fetchone()[0]
+        assert connection.execute(
+            "SELECT COUNT(*) FROM users"
+        ).fetchone()[0] == 0
 
-        assert count == 0
+def test_dev_memory_directory(monkeypatch, tmp_path):
+    monkeypatch.setenv("CELESTE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CELESTE_ENV", "dev")
 
-        connection.execute(
-            "INSERT INTO conversations (created_at) VALUES (?)",
-            ("2026-12-16T20:00:00",),
-        )
-        connection.commit()
+    settings = load_settings()
 
-    with closing(dev_db.connect()) as connection:
-        conversations = connection.execute(
-            "SELECT created_at FROM conversations"
-        ).fetchall()
+    assert settings.memory_dir == (
+        tmp_path.resolve() / "dev" / "memories"
+    )
 
-        assert len(conversations) == 1
-        assert conversations[0]["created_at"] == (
-            "2026-12-16T19:55:00"
-        )
+
+def test_prod_memory_directory(monkeypatch, tmp_path):
+    monkeypatch.setenv("CELESTE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CELESTE_ENV", "prod")
+
+    settings = load_settings()
+
+    assert settings.memory_dir == (
+        tmp_path.resolve() / "prod" / "memories"
+    )
+
+
+def test_memory_directory_environment_isolation(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("CELESTE_DATA_DIR", str(tmp_path))
+
+    monkeypatch.setenv("CELESTE_ENV", "dev")
+    dev_settings = load_settings()
+
+    monkeypatch.setenv("CELESTE_ENV", "prod")
+    prod_settings = load_settings()
+
+    assert dev_settings.memory_dir != prod_settings.memory_dir

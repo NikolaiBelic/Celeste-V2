@@ -5,7 +5,7 @@ from enum import Enum
 @dataclass(frozen=True, slots=True)
 class User:
 
-    id: int
+    id: str
     display_name: str
     is_admin: bool
     created_at: str
@@ -15,7 +15,5 @@ class User:
 class UserSetupState(Enum):
 
     INITIAL_SETUP_REQUIRED = "initial_setup_required"
-
     ADMIN_RECOVERY_REQUIRED = "admin_recovery_required"
-
     READY = "ready"

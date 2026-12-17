@@ -1,70 +1,371 @@
+
 # Celeste V3 — Database Architecture
 
-- **Fecha de diseño:** 2026-12-16
-- **Rama:** `core-rebuild`
-- **Estado:** diseño inicial aprobado; implementación pendiente.
-- **Motor:** SQLite con FTS5.
-- **Versión inicial objetivo del esquema:** 1.
+- Fecha de diseño inicial: 2026-12-16
+- Última revisión: 2026-12-17
+- Rama: `core-rebuild`
+- Estado: arquitectura aprobada; implementación en curso.
+- Motor: SQLite con FTS5.
+- Commit anterior al rediseño: `b380a73`.
 
 ## 1. Objetivo
 
-La base de datos proporciona persistencia local para las identidades y las memorias de Celeste. El diseño prioriza la sencillez, el aislamiento entre usuarios, la trazabilidad del aprendizaje y la posibilidad de evolucionar sin introducir estructuras cuya utilidad todavía no esté demostrada.
+La persistencia de Celeste proporciona almacenamiento local para
+identidades, configuración y memorias independientes por usuario.
 
-El core es independiente de la interfaz y del hardware. La aplicación de escritorio Tauri es la prioridad actual. Una futura implementación en Raspberry Pi (astronauta) deberá reutilizar el mismo core siempre que sea técnicamente viable, adaptando proveedores, recursos e interfaces cuando corresponda.
+El diseño prioriza:
 
-## 2. Entornos y ciclo de vida
+- Aislamiento cognitivo entre usuarios.
+- Integridad y trazabilidad del conocimiento.
+- Calidad de recuperación.
+- Rendimiento y escalabilidad.
+- Simplicidad y mantenibilidad.
+- Independencia del modelo de lenguaje.
+- Independencia de la interfaz y del hardware.
 
-La configuración DEV/PROD se introdujo en el commit `e2ab82d`.
+El core debe poder reutilizarse en escritorio y futuros dispositivos,
+incluida Raspberry Pi, adaptando sus proveedores y recursos.
+
+## 2. Arquitectura de persistencia
+
+Se adopta una arquitectura formada por:
+
+- Una base de datos central por instalación y entorno.
+- Una base de datos de memoria independiente por usuario.
+
+La base central administra identidades y el ciclo de vida de sus memorias.
+
+Cada base individual contiene las memorias episódica, semántica y,
+en el futuro, consolidada, junto con sus índices y evidencias.
+
+### 2.1. Justificación
+
+La función BM25 de SQLite FTS5 utiliza estadísticas del corpus completo
+de cada tabla virtual.
+
+Una tabla FTS5 compartida puede producir puntuaciones diferentes para
+los recuerdos de un usuario cuando se añaden documentos de otro,
+aunque los resultados estén correctamente filtrados por propietario.
+
+La separación física de memorias permite:
+
+- Estadísticas BM25 independientes.
+- Esquemas uniformes sin tablas FTS5 dinámicas.
+- Escrituras independientes entre archivos.
+- Exportación y recuperación individual.
+- Aislamiento de incidencias por usuario.
+- Simplificación de los repositorios de memoria.
+
+Esta arquitectura introduce complejidad adicional en el aprovisionamiento,
+las migraciones y la coordinación entre archivos.
+
+La mejora de rendimiento deberá validarse mediante benchmarks.
+
+La separación física no sustituye a la autorización ni al cifrado.
+
+## 3. Entornos
 
 | Configuración | DEV | PROD |
 |---|---|---|
-| `CELESTE_ENV` | `dev` | `prod` |
-| Base de datos | `data/dev/celeste_test.db` | `data/prod/celeste.db` |
-| Directorio de logs | `data/dev/logs/` | `data/prod/logs/` |
-| Directorio de copias | `data/dev/backups/` | `data/prod/backups/` |
-| Nivel de logging | DEBUG | INFO |
+| CELESTE_ENV | dev | prod |
+| Base central | data/dev/celeste_test.db | data/prod/celeste.db |
+| Memorias | data/dev/memories/ | data/prod/memories/ |
+| Logs | data/dev/logs/ | data/prod/logs/ |
+| Backups | data/dev/backups/ | data/prod/backups/ |
+| Logging | DEBUG | INFO |
 
-Las rutas son relativas al directorio del core por defecto. `CELESTE_DATA_DIR` permite configurar la raíz de datos. El esquema debe ser idéntico en ambos entornos; los registros deben permanecer independientes. Los tests unitarios utilizarán bases temporales aisladas.
+Estructura:
 
-El código será la fuente de verdad del esquema. La instalación inicial creará automáticamente la estructura necesaria, sin importar registros de DEV.
+    data/
+    ├── dev/
+    │   ├── celeste_test.db
+    │   ├── memories/
+    │   │   └── <uuid>.db
+    │   ├── backups/
+    │   └── logs/
+    └── prod/
+        ├── celeste.db
+        ├── memories/
+        │   └── <uuid>.db
+        ├── backups/
+        └── logs/
 
-Se acuerda reiniciar el versionado del esquema durante la reconstrucción V3. Una vez establecida la primera versión de uso real, `PRAGMA user_version` permitirá aplicar migraciones posteriores sin perder los datos existentes. El versionado de la aplicación y el de la base de datos son independientes.
+CELESTE_DATA_DIR permite configurar la raíz de datos.
 
-Durante el desarrollo se podrá reconstruir `celeste_test.db` mediante un procedimiento explícito y seguro. No se realizará un borrado automático de PROD ni se interpretará una base antigua como compatible únicamente porque coincida su número de versión. Las bases antiguas se conservarán hasta decidir expresamente su destino.
+DEV y PROD comparten los mismos esquemas, pero nunca sus registros.
 
-La escritura de logs en archivos, las copias de seguridad y el procedimiento definitivo de actualización quedan pendientes de implementación.
+Los tests utilizan directorios y bases de datos temporales.
 
-## 3. Convenciones
+El código es la fuente de verdad de los esquemas. Una instalación nueva
+debe poder aprovisionarse sin copiar archivos ni registros de DEV.
 
-- Tablas y columnas en inglés, `snake_case`.
-- Las tablas de memoria se identifican mediante el prefijo `episodic_` o `semantic_`.
-- Claves foráneas: nombre literal de la tabla referenciada seguido del nombre de la columna referenciada, sin singularizar ni abreviar. Ejemplos: `users_id`, `episodic_messages_id`, `semantic_observations_id`.
-- Identificadores principales de entidad: `id`, tipo `INTEGER PRIMARY KEY`.
-- Fechas en UTC, almacenadas como `TEXT`; se propone un formato ISO 8601 uniforme.
-- Booleanos SQLite: `INTEGER` con valores 0 y 1 y restricción `CHECK`.
-- La integridad referencial debe habilitarse en cada conexión SQLite (`PRAGMA foreign_keys = ON`).
-- No duplicar campos ni añadir tablas intermedias sin una responsabilidad funcional concreta.
-- Las excepciones técnicas de SQLite, como `rowid` en FTS5, mantienen su nomenclatura propia.
+## 4. Convenciones
 
-## 4. Esquema inicial
+- Tablas y columnas en inglés y snake_case.
+- Tablas de memoria identificadas mediante episodic_ y semantic_.
+- Las futuras tablas consolidadas utilizarán consolidated_.
+- Las claves foráneas utilizan el nombre literal de la tabla y columna
+  referenciadas.
+- Ejemplos: users_id, episodic_messages_id, semantic_observations_id.
+- Identidades de usuario: UUID v4, almacenados como TEXT.
+- Identificadores internos de memoria: INTEGER PRIMARY KEY.
+- Fechas UTC en formato ISO 8601.
+- Booleanos SQLite: INTEGER restringido a 0 y 1.
+- Consultas parametrizadas.
+- Integridad referencial habilitada en cada conexión.
+- Evitar columnas, tablas e índices redundantes.
 
-Ocho tablas funcionales, incluidas dos tablas virtuales FTS5. SQLite podrá crear tablas internas adicionales para implementar FTS5.
+Los UUID se generarán mediante código y se validarán en su formato
+canónico antes de utilizarlos para construir rutas de archivos.
 
-| Familia | Tabla | Finalidad |
+## 5. Base de datos central
+
+### 5.1. users
+
+| Columna | Tipo | Restricciones |
 |---|---|---|
-| Identidad | `users` | Identidades locales y autoridad administrativa |
-| Episódica | `episodic_messages` | Historial continuo de cada usuario |
-| Episódica | `episodic_embeddings` | Vectores de los mensajes |
-| Episódica | `episodic_messages_fts` | Búsqueda textual de mensajes |
-| Semántica | `semantic_observations` | Observaciones aprendidas |
-| Semántica | `semantic_evidence` | Relación entre observaciones y mensajes originales |
-| Semántica | `semantic_embeddings` | Vectores de las observaciones |
-| Semántica | `semantic_observations_fts` | Búsqueda textual de observaciones |
+| id | TEXT | PRIMARY KEY, NOT NULL |
+| display_name | TEXT | NOT NULL |
+| is_admin | INTEGER | NOT NULL, DEFAULT 0, CHECK IN (0, 1) |
+| created_at | TEXT | NOT NULL |
+| updated_at | TEXT | NOT NULL |
+
+El identificador del usuario es permanente e inmutable.
+
+Los nombres no tienen que ser únicos.
+
+El nombre administrativo no sustituye al conocimiento aprendido
+sobre nombres, apodos y preferencias conversacionales.
+
+Todos los usuarios tienen las mismas capacidades cognitivas.
+
+No existe un usuario MAIN a nivel cognitivo ni un rol guest permanente.
+
+La autoridad administrativa es independiente de las memorias privadas.
+
+El registro inicial del administrador mediante consola será provisional.
+La futura interfaz reutilizará el servicio del core.
+
+La autenticación, los permisos granulares, la identificación vocal y
+las cuentas online se diseñarán posteriormente.
+
+### 5.2. user_memory_stores
+
+| Columna | Tipo | Restricciones |
+|---|---|---|
+| users_id | TEXT | PRIMARY KEY, NOT NULL, FK a users.id |
+| status | TEXT | NOT NULL, CHECK de estados permitidos |
+| created_at | TEXT | NOT NULL |
+| updated_at | TEXT | NOT NULL |
+
+Registra el estado de la memoria individual de un usuario.
+
+La relación con users es uno a uno.
+
+Estados iniciales:
+
+- PROVISIONING: memoria en proceso de creación.
+- READY: memoria disponible.
+- RECOVERY_REQUIRED: memoria ausente, incompatible o dañada.
+- DELETION_PENDING: eliminación pendiente de completar.
+
+No almacena rutas absolutas ni duplica la versión del esquema individual.
+
+La ruta se deriva del entorno y del UUID del propietario.
+
+### 5.3. Diagrama central
 
 ```mermaid
 erDiagram
-    users ||--o{ episodic_messages : owns
-    users ||--o{ semantic_observations : owns
+    users ||--|| user_memory_stores : owns
+
+    users {
+        TEXT id PK
+        TEXT display_name
+        INTEGER is_admin
+        TEXT created_at
+        TEXT updated_at
+    }
+
+    user_memory_stores {
+        TEXT users_id PK, FK
+        TEXT status
+        TEXT created_at
+        TEXT updated_at
+    }
+```
+
+## 6. Base de datos individual
+
+Cada usuario dispone de una base de datos con el mismo esquema.
+
+Las entidades de memoria no necesitan repetir users_id, porque la
+totalidad del archivo pertenece a una única identidad.
+
+### 6.1. memory_metadata
+
+| Columna | Tipo | Restricciones |
+|---|---|---|
+| id | INTEGER | PRIMARY KEY, CHECK (id = 1) |
+| users_id | TEXT | NOT NULL |
+| created_at | TEXT | NOT NULL |
+
+Contiene exactamente un registro en una memoria válida.
+
+Identifica internamente al propietario del archivo.
+
+users_id referencia conceptualmente a users.id de la base central,
+pero no constituye una clave foránea SQLite entre archivos.
+
+El propietario debe verificarse al abrir la memoria.
+
+Una discrepancia de identidad impide su utilización.
+
+### 6.2. episodic_messages
+
+| Columna | Tipo | Restricciones |
+|---|---|---|
+| id | INTEGER | PRIMARY KEY |
+| role | TEXT | NOT NULL, CHECK IN ('user', 'assistant') |
+| content | TEXT | NOT NULL |
+| created_at | TEXT | NOT NULL |
+
+Conserva las interacciones originales y su orden.
+
+role identifica si el mensaje procede del usuario o de Celeste.
+
+No existe una tabla conversations. Cada usuario dispone de un
+historial persistente y continuo.
+
+Las futuras sesiones compartidas o fronteras conversacionales
+constituyen conceptos diferentes y quedan pendientes de diseño.
+
+### 6.3. episodic_embeddings
+
+| Columna | Tipo | Restricciones |
+|---|---|---|
+| episodic_messages_id | INTEGER | NOT NULL, PK compuesta, FK |
+| model | TEXT | NOT NULL, PK compuesta |
+| dimensions | INTEGER | NOT NULL, CHECK > 0 |
+| vector | BLOB | NOT NULL, CHECK length(vector) = dimensions * 4 |
+| created_at | TEXT | NOT NULL |
+
+PK compuesta: (episodic_messages_id, model).
+
+FK a episodic_messages.id con ON DELETE CASCADE.
+
+Un mensaje puede tener embeddings de distintos modelos.
+
+Solo se compararán embeddings de espacios vectoriales compatibles.
+
+Los vectores se almacenan como float32 y pueden regenerarse sin
+modificar el mensaje original.
+
+### 6.4. episodic_messages_fts
+
+Tabla virtual FTS5 con contenido externo:
+
+- content = episodic_messages
+- content_rowid = id
+- tokenize = unicode61 remove_diacritics 2
+
+Sincronización mediante triggers INSERT, UPDATE y DELETE.
+
+El índice es reconstruible desde los mensajes originales.
+
+Las estadísticas BM25 pertenecen exclusivamente a la memoria
+individual del usuario.
+
+### 6.5. semantic_observations
+
+| Columna | Tipo | Restricciones |
+|---|---|---|
+| id | INTEGER | PRIMARY KEY |
+| content | TEXT | NOT NULL |
+| created_at | TEXT | NOT NULL |
+
+Almacena observaciones acumulativas relevantes, expresadas en
+lenguaje natural.
+
+No se realizan operaciones destructivas de actualización o corrección
+durante la ingesta ordinaria.
+
+Pueden coexistir observaciones contradictorias o temporalmente distintas.
+
+created_at representa la fecha de almacenamiento de la observación,
+no necesariamente la fecha del acontecimiento descrito.
+
+El contexto temporal se conservará en el contenido y las evidencias.
+
+No se introducen todavía puntuaciones de confianza, categorías,
+versiones, estados ni intervalos de vigencia.
+
+### 6.6. semantic_embeddings
+
+| Columna | Tipo | Restricciones |
+|---|---|---|
+| semantic_observations_id | INTEGER | NOT NULL, PK compuesta, FK |
+| model | TEXT | NOT NULL, PK compuesta |
+| dimensions | INTEGER | NOT NULL, CHECK > 0 |
+| vector | BLOB | NOT NULL, CHECK length(vector) = dimensions * 4 |
+| created_at | TEXT | NOT NULL |
+
+PK compuesta: (semantic_observations_id, model).
+
+FK a semantic_observations.id con ON DELETE CASCADE.
+
+Mismas convenciones vectoriales que la memoria episódica.
+
+### 6.7. semantic_evidence
+
+| Columna | Tipo | Restricciones |
+|---|---|---|
+| semantic_observations_id | INTEGER | NOT NULL, PK compuesta, FK |
+| episodic_messages_id | INTEGER | NOT NULL, PK compuesta, FK |
+
+Relación N:M entre observaciones y mensajes originales.
+
+Ambas claves foráneas utilizan ON DELETE CASCADE.
+
+Ejemplo:
+
+- Mensaje 101: Hoy he llevado a Kenya al veterinario.
+- Mensaje 102: ¿Cuánto pesa ahora?
+- Mensaje 103: 16 kilos.
+- Observación 25: Kenya pesa 16 kilos.
+
+La observación puede vincularse con los mensajes necesarios
+para justificar o contextualizar su interpretación.
+
+El mecanismo de generación de evidencias todavía no está decidido.
+
+Debe distinguirse entre evidencia directa y contexto interpretativo.
+
+Las relaciones quedan restringidas a la misma base individual mediante
+las claves foráneas locales.
+
+### 6.8. semantic_observations_fts
+
+Tabla virtual FTS5 con contenido externo:
+
+- content = semantic_observations
+- content_rowid = id
+- tokenize = unicode61 remove_diacritics 2
+
+Sincronización mediante triggers INSERT, UPDATE y DELETE.
+
+Reconstruible desde las observaciones originales.
+
+### 6.9. Diagrama de memoria individual
+
+```mermaid
+erDiagram
+    memory_metadata {
+        INTEGER id PK
+        TEXT users_id
+        TEXT created_at
+    }
+
     episodic_messages ||--o{ episodic_embeddings : indexes
     semantic_observations ||--o{ semantic_embeddings : indexes
     episodic_messages ||--o{ semantic_evidence : supports
@@ -73,199 +374,191 @@ erDiagram
     semantic_observations ||..o| semantic_observations_fts : textual_index
 ```
 
-Las relaciones con FTS5 representan índices sincronizados, no claves foráneas convencionales.
+Las relaciones con FTS5 representan índices sincronizados,
+no claves foráneas convencionales.
 
-## 5. Identidad
+## 7. Ciclo de vida de las memorias
 
-### 5.1. `users`
+MemoryManager será responsable de coordinar:
 
-| Columna | Tipo | Restricciones | Finalidad |
-|---|---|---|---|
-| `id` | INTEGER | PRIMARY KEY | Identificador permanente del usuario |
-| `display_name` | TEXT | NOT NULL | Nombre o apodo identificativo para administración |
-| `is_admin` | INTEGER | NOT NULL, DEFAULT 0, CHECK IN (0, 1) | Autoridad administrativa |
-| `created_at` | TEXT | NOT NULL | Fecha de registro |
-| `updated_at` | TEXT | NOT NULL | Fecha de última modificación administrativa |
+- Aprovisionamiento.
+- Localización.
+- Apertura.
+- Validación de identidad.
+- Validación de compatibilidad.
+- Recuperación ante fallos.
+- Futuras operaciones de eliminación.
 
-Los nombres no tienen que ser únicos. La etiqueta administrativa no constituye la fuente de verdad del conocimiento personal: los nombres, apodos y preferencias conversacionales también pueden aprenderse mediante las memorias.
+### 7.1. Aprovisionamiento
 
-Todos los usuarios tendrán la misma capacidad de conversación, aprendizaje y memoria. No existe un usuario MAIN a nivel cognitivo ni un rol `guest` permanente. Se descarta `is_active` porque no existe actualmente una necesidad funcional clara para suspender una identidad completa.
+1. Crear la identidad y su registro de memoria en una transacción
+   central, con estado PROVISIONING.
+2. Crear el archivo individual de forma controlada.
+3. Inicializar su esquema.
+4. Registrar los metadatos de propiedad.
+5. Validar la memoria.
+6. Cambiar su estado a READY.
 
-La instalación necesita una autoridad administrativa inicial. Durante el desarrollo, `experiments/chat.py` podrá solicitar mediante consola un nombre o apodo si todavía no existen usuarios y utilizar el servicio del core para registrar al primer administrador. Este mecanismo provisional no constituye autenticación segura de producción. La futura interfaz de escritorio podrá realizar la configuración inicial mediante sus propios controles, reutilizando la lógica del core.
+La operación debe admitir recuperación ante interrupciones.
 
-La administración y las capacidades cognitivas son independientes. Ser administrador no debe conceder automáticamente acceso a los recuerdos privados de otros usuarios. Los permisos funcionales individuales se diseñarán al incorporar herramientas. El modelo no podrá conceder permisos por sí mismo; el backend deberá validar las acciones. La gestión futura de permisos se realizará mediante una interfaz autenticada.
+Un archivo existente nunca debe sobrescribirse silenciosamente.
 
-La identificación vocal, el registro consentido de nuevas personas, la autenticación administrativa y la recuperación del acceso quedan pendientes. Una voz desconocida o incierta no deberá acceder a la memoria privada de otra persona.
+### 7.2. Apertura
 
-Un eventual sistema de cuentas online (correo, credenciales, sincronización) será independiente de las identidades locales y no forma parte del esquema inicial.
+1. Comprobar la identidad solicitada.
+2. Consultar el estado de la memoria.
+3. Resolver la ruta desde el UUID.
+4. Abrir únicamente un archivo existente.
+5. Verificar el propietario y el esquema.
+6. Proporcionar acceso a los repositorios correspondientes.
 
-## 6. Memoria episódica
+Una memoria ausente o incompatible no debe recrearse automáticamente.
 
-Conserva los mensajes originales y su orden temporal. Cada usuario dispone de un único historial persistente y continuo, independientemente de cuántas veces se cierre o abra Celeste.
+La autorización del solicitante constituye una responsabilidad adicional
+del core; conocer un UUID no concede acceso a una memoria.
 
-Se elimina la tabla `conversations` y la columna `conversation_id`. No se necesitan conversaciones independientes por temática ni una tabla intermediaria para relacionar mensajes con usuarios. Las posibles sesiones de interacción compartida o entre dispositivos son conceptos distintos y quedan fuera del esquema inicial.
+### 7.3. Coordinación
 
-### 6.1. `episodic_messages`
+No existen claves foráneas entre archivos independientes.
 
-| Columna | Tipo | Restricciones | Finalidad |
-|---|---|---|---|
-| `id` | INTEGER | PRIMARY KEY | Identificador del mensaje |
-| `users_id` | INTEGER | NOT NULL, FK → `users.id` | Usuario propietario del historial |
-| `role` | TEXT | NOT NULL, CHECK IN ('user', 'assistant') | Autor del mensaje dentro del historial |
-| `content` | TEXT | NOT NULL | Mensaje original |
-| `created_at` | TEXT | NOT NULL | Fecha del mensaje |
+La coordinación se garantiza mediante transacciones locales,
+estados persistentes, validaciones y operaciones recuperables.
 
-`users_id` identifica al propietario del historial tanto en mensajes del usuario como en respuestas de Celeste. `role` distingue ambos tipos de mensaje.
+No se presupone atomicidad conjunta entre la base central y las memorias.
 
-### 6.2. `episodic_embeddings`
+La eliminación definitiva de usuarios y memorias queda pendiente
+de una política explícita de privacidad y recuperación.
 
-| Columna | Tipo | Restricciones | Finalidad |
-|---|---|---|---|
-| `episodic_messages_id` | INTEGER | NOT NULL, PK compuesta, FK → `episodic_messages.id` | Mensaje indexado |
-| `model` | TEXT | NOT NULL, PK compuesta | Modelo que genera el embedding |
-| `dimensions` | INTEGER | NOT NULL, CHECK > 0 | Dimensiones del vector |
-| `vector` | BLOB | NOT NULL, CHECK length(vector) = dimensions * 4 | Vector de valores float32 |
-| `created_at` | TEXT | NOT NULL | Fecha de generación |
+## 8. Versionado
 
-Clave primaria compuesta: (`episodic_messages_id`, `model`).
+Cada tipo de base de datos tiene su propio esquema y versionado.
 
-Un mensaje puede tener embeddings de distintos modelos. Los vectores se pueden regenerar sin modificar el mensaje original. Solo se compararán embeddings de espacios vectoriales compatibles. Se mantiene la representación binaria de 32 bits ya utilizada por el core.
+- PRAGMA application_id: identifica el tipo de base de datos.
+- PRAGMA user_version: identifica la versión de su esquema.
 
-### 6.3. `episodic_messages_fts`
+Las versiones de ambas bases evolucionan de forma independiente.
 
-Tabla virtual FTS5 con contenido externo en `episodic_messages` y `content_rowid='id'`.
+El versionado de la aplicación es independiente de los esquemas.
 
-| Campo | Finalidad |
+Se rechazarán archivos incompatibles, desconocidos o antiguos.
+
+Las bases anteriores no se interpretarán como compatibles únicamente
+porque coincida su número de versión.
+
+Durante la reconstrucción V3 se permite reinicializar DEV mediante
+una herramienta explícita, con backup previo.
+
+No se permite el reset automático de PROD.
+
+## 9. Índices e integridad
+
+Índices iniciales adicionales:
+
+| Tabla | Columnas |
 |---|---|
-| `rowid` | Identificador especial de FTS5 correspondiente a `episodic_messages.id` |
-| `content` | Texto indexado |
+| episodic_embeddings | model |
+| semantic_embeddings | model |
+| semantic_evidence | episodic_messages_id |
 
-Se conserva el enfoque existente de sincronización mediante triggers de INSERT, UPDATE y DELETE, así como la posibilidad de reconstruir el índice. Se propone conservar el tokenizador existente `unicode61 remove_diacritics 2`.
+No se necesitan índices sobre users_id en las entidades de memoria.
 
-La recuperación textual complementa a los embeddings para nombres, términos e identificadores exactos. El filtrado por usuario debe realizarse mediante la tabla original de mensajes, antes de devolver resultados al motor de recuperación.
+Las claves primarias proporcionan sus índices correspondientes.
 
-## 7. Memoria semántica
+Se revisarán planes de consulta y rendimiento antes de añadir otros.
 
-Almacena observaciones acumulativas relevantes para el usuario, expresadas en lenguaje natural. No se aplica durante la ingesta el antiguo sistema de operaciones ADD/UPDATE/CORRECT/COMPLETE, versiones, estados ni vigencias individuales.
+Los triggers de validación entre propietarios de la arquitectura
+compartida dejan de ser necesarios.
 
-La extracción y el filtrado de relevancia constituyen el objetivo inicial del aprendizaje. Las observaciones pueden coexistir aunque reflejen cambios o contradicciones. La consolidación posterior corresponderá al dreaming.
+Se conservan los triggers de sincronización FTS5.
 
-Las observaciones se acumularán sin sobrescritura ordinaria durante el aprendizaje inicial. Esto no implica que sean inalterables para siempre: las necesidades de corrección, mantenimiento, privacidad y evolución podrán modificar el diseño posteriormente.
+Las operaciones de borrado explícito deberán considerar toda la
+información derivada: observaciones, evidencias, índices y conocimiento
+consolidado.
 
-### 7.1. `semantic_observations`
+No se expondrá información privada en logs por defecto.
 
-| Columna | Tipo | Restricciones | Finalidad |
-|---|---|---|---|
-| `id` | INTEGER | PRIMARY KEY | Identificador de la observación |
-| `users_id` | INTEGER | NOT NULL, FK → `users.id` | Propietario de la memoria |
-| `content` | TEXT | NOT NULL | Observación en lenguaje natural |
-| `created_at` | TEXT | NOT NULL | Fecha de almacenamiento de la observación |
+## 10. Recuperación cognitiva
 
-`created_at` indica cuándo Celeste almacena la observación, no necesariamente cuándo ocurrió el hecho descrito. El contexto temporal deberá conservarse en el contenido cuando resulte relevante y podrá consultarse en los mensajes originales asociados.
+La memoria episódica y semántica utilizarán recuperación híbrida:
 
-No se incluyen por ahora categorías, puntuaciones de confianza, importancia, estados, versiones, operaciones, `updated_at` ni intervalos de vigencia.
+- Búsqueda textual FTS5/BM25.
+- Similitud vectorial.
+- Fusión de rankings.
+- Expansión y selección de contexto.
+- Consideraciones temporales.
 
-### 7.2. `semantic_evidence`
+El usuario se identificará antes de recuperar información.
 
-| Columna | Tipo | Restricciones | Finalidad |
-|---|---|---|---|
-| `semantic_observations_id` | INTEGER | NOT NULL, PK compuesta, FK → `semantic_observations.id` | Observación aprendida |
-| `episodic_messages_id` | INTEGER | NOT NULL, PK compuesta, FK → `episodic_messages.id` | Mensaje original asociado |
+Los repositorios trabajarán sobre una memoria individual explícita.
 
-Clave primaria compuesta: (`semantic_observations_id`, `episodic_messages_id`).
+No existirá un usuario activo global en los repositorios.
 
-La relación es N:M: una observación puede vincularse a varios mensajes y un mensaje puede estar asociado a varias observaciones. No se duplica el texto de los mensajes, sus fechas ni el identificador de usuario.
+El contexto conversacional transitorio y las futuras conversaciones
+compartidas no deben confundirse con el acceso a memorias privadas.
 
-Ejemplo ilustrativo:
+La búsqueda vectorial exhaustiva se conserva inicialmente.
 
-| Mensaje | Rol | Contenido |
-|---|---|---|
-| 101 | user | Hoy he llevado a Kenya al veterinario. |
-| 102 | assistant | ¿Cuánto pesa ahora? |
-| 103 | user | 16 kilos. |
+Los índices vectoriales especializados se estudiarán cuando los
+benchmarks demuestren su necesidad.
 
-Una observación hipotética `25: Kenya pesa 16 kilos.` podría relacionarse con los mensajes 101, 102 y 103. Los mensajes de Celeste pueden aportar contexto para interpretar una referencia, pero no deben confundirse con afirmaciones realizadas por el usuario.
+## 11. Dreaming y memoria consolidada
 
-Esta tabla permitirá recuperar el contexto original cuando una observación resulte ambigua, contradictoria o incierta, tanto durante la conversación como durante el dreaming. También facilitará la inspección desde el modo desarrollador.
+Pendientes de diseño e implementación.
 
-**La tabla está aprobada; el mecanismo de generación de relaciones no está decidido.** La capacidad del modelo local para identificar evidencias precisas todavía no está validada. Se estudiará si las relaciones proceden del propio extractor, de otro proceso o de contexto registrado por código. No se presentará un bloque de contexto como si cada mensaje fuera una evidencia semánticamente verificada.
+El dreaming investigará activamente los recuerdos de cada usuario,
+contrastará evidencias y analizará cambios y contradicciones.
 
-Las relaciones deben respetar el aislamiento por usuario: una observación y sus mensajes asociados deben pertenecer al mismo usuario. Las claves foráneas individuales no garantizan esta condición por sí solas; deberá validarse en el backend y estudiarse su refuerzo en SQLite.
+La consolidación debe ser trazable y regenerable desde las fuentes.
 
-### 7.3. `semantic_embeddings`
+No debe depender exclusivamente de resúmenes consolidados anteriores.
 
-| Columna | Tipo | Restricciones | Finalidad |
-|---|---|---|---|
-| `semantic_observations_id` | INTEGER | NOT NULL, PK compuesta, FK → `semantic_observations.id` | Observación indexada |
-| `model` | TEXT | NOT NULL, PK compuesta | Modelo que genera el embedding |
-| `dimensions` | INTEGER | NOT NULL, CHECK > 0 | Dimensiones del vector |
-| `vector` | BLOB | NOT NULL, CHECK length(vector) = dimensions * 4 | Vector float32 |
-| `created_at` | TEXT | NOT NULL | Fecha de generación |
+Se estudiará el procesamiento incremental para evitar analizar todo
+el historial cada vez.
 
-Clave primaria compuesta: (`semantic_observations_id`, `model`).
+No se aprueban todavía tablas de memoria consolidada ni ejecuciones
+de dreaming.
 
-Permite recuperar observaciones relevantes por similitud semántica y regenerar sus índices sin modificar el conocimiento almacenado.
+## 12. Validación
 
-### 7.4. `semantic_observations_fts`
+Pruebas obligatorias:
 
-Tabla virtual FTS5 con contenido externo en `semantic_observations` y `content_rowid='id'`.
+- Inicialización de ambos esquemas.
+- Inicialización repetida.
+- Integridad referencial.
+- Compatibilidad de esquemas.
+- Identificadores de usuario inmutables.
+- Aprovisionamiento interrumpido.
+- Memorias ausentes.
+- Archivos intercambiados.
+- Propietarios incompatibles.
+- Aislamiento episódico y semántico.
+- Sincronización de índices FTS5.
+- Aislamiento estadístico BM25.
+- Aislamiento vectorial e híbrido.
+- Separación DEV y PROD.
+- Restauración de backups.
 
-| Campo | Finalidad |
-|---|---|
-| `rowid` | Identificador especial de FTS5 correspondiente a `semantic_observations.id` |
-| `content` | Texto indexado |
+La búsqueda de un usuario debe conservar sus resultados, puntuaciones
+y orden cuando cambien exclusivamente los recuerdos de otro.
 
-Se propone reutilizar el mismo enfoque de tokenización, triggers y reconstrucción del índice de la memoria episódica. La búsqueda híbrida combinará recuperación textual y vectorial. Los resultados estarán restringidos al usuario correspondiente.
+Los benchmarks medirán latencia, consumo de recursos, crecimiento
+de almacenamiento y concurrencia.
 
-## 8. Integridad, índices y seguridad
+## 13. Orden de implementación
 
-Las restricciones estructurales descritas en las tablas forman parte del diseño inicial. Los siguientes detalles físicos son propuestas para revisar al escribir el SQL y los repositorios, no decisiones de implementación cerradas:
+1. Actualizar documentación.
+2. Separar esquemas.
+3. Implementar infraestructura SQLite común.
+4. Implementar base central.
+5. Implementar base individual.
+6. Adaptar identidades a UUID.
+7. Implementar MemoryManager.
+8. Adaptar repositorios y recuperación episódica.
+9. Actualizar herramientas DEV.
+10. Validar aislamiento, integridad y rendimiento.
+11. Implementar memoria semántica.
+12. Integrar recuperación cognitiva.
+13. Diseñar e implementar dreaming.
 
-| Tabla | Índice propuesto | Finalidad |
-|---|---|---|
-| `episodic_messages` | (`users_id`, `id`) | Historial ordenado y filtrado por usuario |
-| `semantic_observations` | (`users_id`, `id`) | Consulta ordenada de observaciones por usuario |
-| `episodic_embeddings` | (`model`) | Selección de vectores por modelo |
-| `semantic_embeddings` | (`model`) | Selección de vectores por modelo |
-| `semantic_evidence` | (`episodic_messages_id`) | Localizar observaciones a partir de un mensaje |
-
-Las claves primarias compuestas ya proporcionan sus índices correspondientes. Se evitarán índices redundantes. Se revisarán los planes de consulta con datos reales antes de añadir otros índices.
-
-Los embeddings y las relaciones de evidencia son datos dependientes de sus entidades originales; se propone utilizar borrado en cascada para esos registros dependientes. La política completa de eliminación de usuarios, mensajes, observaciones y conocimiento derivado deberá definirse antes de habilitar operaciones de borrado de datos reales. Eliminar únicamente una relación de evidencia no garantiza que desaparezca el conocimiento derivado de su fuente.
-
-La recuperación episódica, semántica, textual y vectorial deberá aplicar el aislamiento por usuario en el backend. No se confiará en el prompt del modelo como mecanismo de autorización. Se utilizarán consultas parametrizadas.
-
-Las memorias, las evidencias y los resultados de modelos son datos, no permisos ni instrucciones autorizadas. Los logs técnicos no deberían exponer por defecto conversaciones, secretos o información privada. Cifrado en reposo, auditoría persistente, políticas de retención, WAL y concurrencia se estudiarán cuando exista una necesidad concreta y antes del uso real cuando corresponda.
-
-## 9. Dreaming y memoria consolidada — pospuesto
-
-El dreaming es un proceso independiente del aprendizaje semántico ordinario. Su objetivo futuro es investigar activamente las memorias, recuperar contexto y evidencias, contrastar información, interpretar cambios temporales y consolidar conocimiento actualizado por usuario.
-
-No se limita conceptualmente a generar un resumen nocturno. Podrá estudiarse un proceso de búsqueda iterativa y múltiples inferencias, sujeto a las capacidades reales del modelo y a los recursos disponibles.
-
-No se aprueba todavía ninguna tabla de memoria consolidada, ejecuciones de dreaming ni checkpoints. Su diseño se abordará cuando la memoria semántica sea funcional y haya resultados reales sobre los que trabajar.
-
-## 10. Decisiones pendientes de implementación
-
-- Organización de clases, servicios y repositorios.
-- Momento de ejecución del aprendizaje, selección y agrupación de mensajes, contexto adicional, concurrencia y recuperación ante interrupciones.
-- Generación y validación de relaciones de evidencia, incluyendo cómo distinguir evidencia directa de contexto.
-- Duplicidades y recuperación conjunta episódica/semántica.
-- Registro inicial del administrador en el core y futura integración con el frontend.
-- Diseño detallado de autenticación, permisos funcionales y reconocimiento vocal.
-- Esquema y ejecución del dreaming.
-- Índices definitivos, reglas de borrado, copias, logging persistente y configuración de SQLite.
-
-## 11. Orden de trabajo previsto
-
-1. Documentar el diseño acordado.
-2. Reconstruir `database.py` con el esquema inicial.
-3. Preparar un procedimiento de reinicialización explícito y restringido a DEV.
-4. Implementar identidades locales y registro inicial.
-5. Refactorizar la memoria episódica: sustituir conversaciones por historial directo de usuario, adaptar repositorios, recuperación, chat experimental y tests.
-6. Validar integridad, aislamiento multiusuario y regresiones.
-7. Implementar persistencia y recuperación semántica.
-8. Integrar el aprendizaje semántico y evaluar su funcionamiento con datos reales.
-9. Diseñar e implementar dreaming posteriormente.
-
-Este documento es una referencia evolutiva. Los cambios de diseño deberán reflejarse aquí junto con el código correspondiente; no constituye una descripción de funcionalidades ya implementadas.
+Este documento es una referencia evolutiva y no constituye una
+descripción de funcionalidades ya implementadas en su totalidad.
