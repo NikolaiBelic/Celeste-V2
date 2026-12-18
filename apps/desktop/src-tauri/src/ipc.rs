@@ -27,6 +27,11 @@ impl CoreProcess {
         Self::start_module(core_dir, "celeste.ipc.desktop")
     }
 
+    #[cfg(test)]
+    pub(crate) fn start_test_transport(core_dir: &Path) -> Result<Self, IpcError> {
+        Self::start_module(core_dir, "celeste.ipc.server")
+    }
+
     fn start_module(core_dir: &Path, module: &str) -> Result<Self, IpcError> {
         let core_dir = core_dir
             .canonicalize()

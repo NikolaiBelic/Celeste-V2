@@ -1,22 +1,23 @@
 mod ipc;
+mod lifecycle;
 
 use ipc::CoreProcess;
 
+use lifecycle::{CoreLifecycle, LifecyclePhase};
+
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
 use serde_json::{json, Value};
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, RunEvent};
-
-type CoreState = Mutex<Option<CoreProcess>>;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 const IPC_TIMEOUT: Duration = Duration::from_secs(5);
 
-const APPLICATION_TIMEOUT: Duration = Duration::from_secs(60);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CoreHealth {
@@ -79,7 +80,7 @@ fn validate_core_health(health: CoreHealth) -> Result<CoreHealth, String> {
 
 fn read_core_health(core: &mut CoreProcess) -> Result<CoreHealth, String> {
     let response = core
-        .request("system.health", json!({}), IPC_TIMEOUT)
+        .request("system.health", json!({}), STARTUP_TIMEOUT)
         .map_err(|error| format!("Core health check failed: {error:?}"))?;
 
     let health: CoreHealth = serde_json::from_value(response)
@@ -92,27 +93,25 @@ async fn request_core<T>(
     app: AppHandle,
     method: &'static str,
     params: Value,
-    timeout: Duration,
+    timeout: Option<Duration>,
 ) -> Result<T, String>
 where
     T: DeserializeOwned + Send + 'static,
 {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<CoreState>();
+        let lifecycle = app.state::<CoreLifecycle>();
 
-        let mut guard = state
-            .lock()
-            .map_err(|_| "Core state lock is poisoned".to_string())?;
+        lifecycle.execute(|core| {
+            let response = match timeout {
+                Some(timeout) => core.request(method, params, timeout),
 
-        let core = guard
-            .as_mut()
-            .ok_or_else(|| "Python core is not running".to_string())?;
-
-        let response = core
-            .request(method, params, timeout)
+                None => core.request_until_response(method, params),
+            }
             .map_err(|error| format!("Core request failed: {error:?}"))?;
 
-        serde_json::from_value(response).map_err(|error| format!("Invalid core response: {error}"))
+            serde_json::from_value(response)
+                .map_err(|error| format!("Invalid core response: {error}"))
+        })
     })
     .await
     .map_err(|error| format!("Core request task failed: {error}"))?
@@ -120,19 +119,19 @@ where
 
 #[tauri::command]
 async fn core_health(app: AppHandle) -> Result<CoreHealth, String> {
-    let health = request_core(app, "system.health", json!({}), IPC_TIMEOUT).await?;
+    let health = request_core(app, "system.health", json!({}), Some(IPC_TIMEOUT)).await?;
 
     validate_core_health(health)
 }
 
 #[tauri::command]
 async fn application_status(app: AppHandle) -> Result<ApplicationStatus, String> {
-    request_core(app, "application.status", json!({}), APPLICATION_TIMEOUT).await
+    request_core(app, "application.status", json!({}), None).await
 }
 
 #[tauri::command]
 async fn users_list(app: AppHandle) -> Result<UsersResponse, String> {
-    request_core(app, "users.list", json!({}), APPLICATION_TIMEOUT).await
+    request_core(app, "users.list", json!({}), None).await
 }
 
 #[tauri::command]
@@ -143,7 +142,7 @@ async fn users_select(app: AppHandle, user_id: String) -> Result<UserResponse, S
         json!({
             "user_id": user_id,
         }),
-        APPLICATION_TIMEOUT,
+        None,
     )
     .await
 }
@@ -159,7 +158,7 @@ async fn users_register_initial_admin(
         json!({
             "display_name": display_name,
         }),
-        APPLICATION_TIMEOUT,
+        None,
     )
     .await
 }
@@ -172,7 +171,7 @@ async fn users_register(app: AppHandle, display_name: String) -> Result<UserResp
         json!({
             "display_name": display_name,
         }),
-        APPLICATION_TIMEOUT,
+        None,
     )
     .await
 }
@@ -180,6 +179,61 @@ async fn users_register(app: AppHandle, display_name: String) -> Result<UserResp
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
+}
+
+fn begin_shutdown(app: &AppHandle) {
+    let lifecycle = app.state::<CoreLifecycle>();
+
+    if !lifecycle.begin_shutdown() {
+        return;
+    }
+
+    eprintln!("[Celeste] Graceful shutdown requested...");
+
+    let _ = app.emit("core-lifecycle", "closing");
+
+    let app = app.clone();
+
+    tauri::async_runtime::spawn(async move {
+        let worker_app = app.clone();
+
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            let lifecycle = worker_app.state::<CoreLifecycle>();
+
+            lifecycle.finish_shutdown()
+        })
+        .await;
+
+        match result {
+            Ok(Ok(())) => {
+                eprintln!("[Celeste] Python core stopped");
+
+                let _ = app.emit("core-lifecycle", "closed");
+
+                app.exit(0);
+            }
+
+            Ok(Err(error)) => {
+                eprintln!("[Celeste] {error}");
+
+                let _ = app.emit("core-lifecycle", "running");
+
+                let _ = app.emit("core-shutdown-error", error);
+            }
+
+            Err(error) => {
+                let lifecycle = app.state::<CoreLifecycle>();
+
+                lifecycle.cancel_shutdown();
+
+                eprintln!("[Celeste] Shutdown task failed: {error}");
+
+                let _ = app.emit("core-lifecycle", "running");
+
+                let _ = app.emit("core-shutdown-error", "Shutdown task failed");
+            }
+        }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -199,7 +253,7 @@ pub fn run() {
             eprintln!("[Celeste] Core ready: {:?}", health);
 
             let response = core
-                .request("application.status", json!({}), APPLICATION_TIMEOUT)
+                .request("application.status", json!({}), STARTUP_TIMEOUT)
                 .map_err(|error| {
                     io::Error::other(format!("Application status check failed: {error:?}"))
                 })?;
@@ -212,7 +266,7 @@ pub fn run() {
                 status.setup_state
             );
 
-            app.manage(CoreState::new(Some(core)));
+            app.manage(CoreLifecycle::new(core));
 
             Ok(())
         })
@@ -228,30 +282,32 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::Exit = event {
-            let state = app_handle.state::<CoreState>();
+    app.run(|app_handle, event| match event {
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == "main" => {
+            let lifecycle = app_handle.state::<CoreLifecycle>();
 
-            let core = {
-                let mut guard = state.lock().unwrap_or_else(|error| error.into_inner());
+            if lifecycle.phase() != LifecyclePhase::Closed {
+                api.prevent_close();
 
-                guard.take()
-            };
-
-            if let Some(mut core) = core {
-                eprintln!("[Celeste] Shutting down Python core...");
-
-                match core.shutdown(IPC_TIMEOUT) {
-                    Ok(()) => {
-                        eprintln!("[Celeste] Python core stopped");
-                    }
-
-                    Err(error) => {
-                        eprintln!("[Celeste] Core shutdown failed: {error:?}");
-                    }
-                }
+                begin_shutdown(app_handle);
             }
         }
+
+        RunEvent::ExitRequested { api, .. } => {
+            let lifecycle = app_handle.state::<CoreLifecycle>();
+
+            if lifecycle.phase() != LifecyclePhase::Closed {
+                api.prevent_exit();
+
+                begin_shutdown(app_handle);
+            }
+        }
+
+        _ => {}
     });
 }
 
