@@ -356,7 +356,32 @@ Sincronización mediante triggers INSERT, UPDATE y DELETE.
 
 Reconstruible desde las observaciones originales.
 
-### 6.9. Diagrama de memoria individual
+### 6.9. semantic_learning_results
+
+Registro persistente del procesamiento semantico de mensajes.
+
+| Columna | Tipo | Restriccion |
+|---|---|---|
+| episodic_messages_id | INTEGER | PK, FK |
+| semantic_observations_id | INTEGER | FK, UNIQUE, nullable |
+| outcome | TEXT | LEARNED / SKIPPED |
+| processed_at | TEXT | Fecha UTC |
+
+Cada mensaje episodico procesado tiene como maximo un resultado
+de aprendizaje.
+
+La observacion y el resultado se registran atomicamente.
+
+SKIPPED indica que no se extrajo conocimiento.
+
+Si se elimina una observacion aprendida, su referencia queda
+a NULL sin eliminar la marca de procesamiento. Esto evita
+recrear accidentalmente conocimiento eliminado.
+
+La eliminacion del mensaje episodico elimina su registro
+de procesamiento.
+
+### 6.10. Diagrama de memoria individual
 
 ```mermaid
 erDiagram
@@ -370,6 +395,8 @@ erDiagram
     semantic_observations ||--o{ semantic_embeddings : indexes
     episodic_messages ||--o{ semantic_evidence : supports
     semantic_observations ||--o{ semantic_evidence : references
+    episodic_messages ||--o| semantic_learning_results : processed
+    semantic_observations |o--o| semantic_learning_results : learned
     episodic_messages ||..o| episodic_messages_fts : textual_index
     semantic_observations ||..o| semantic_observations_fts : textual_index
 ```
@@ -431,24 +458,37 @@ de una política explícita de privacidad y recuperación.
 
 ## 8. Versionado
 
-Cada tipo de base de datos tiene su propio esquema y versionado.
-
 - PRAGMA application_id: identifica el tipo de base de datos.
-- PRAGMA user_version: identifica la versión de su esquema.
+- PRAGMA user_version: identifica la version de su esquema.
 
-Las versiones de ambas bases evolucionan de forma independiente.
+| Base de datos | Version actual |
+|---|---|
+| Central | 1 |
+| Memoria individual | 2 |
 
-El versionado de la aplicación es independiente de los esquemas.
+El versionado de la aplicacion es independiente de los esquemas.
 
-Se rechazarán archivos incompatibles, desconocidos o antiguos.
+Se admite la migracion explicita de memorias V1 a V2.
 
-Las bases anteriores no se interpretarán como compatibles únicamente
-porque coincida su número de versión.
+MemoryManager coordina la migracion durante el aprovisionamiento
+y la apertura controlada de memorias.
 
-Durante la reconstrucción V3 se permite reinicializar DEV mediante
-una herramienta explícita, con backup previo.
+La migracion comprueba el tipo de archivo, su propietario,
+la version anterior y las restricciones del esquema.
 
-No se permite el reset automático de PROD.
+Las modificaciones del esquema se realizan dentro de una
+transaccion SQLite.
+
+Los archivos desconocidos o con versiones no soportadas
+se rechazan.
+
+Las migraciones no pueden recrear silenciosamente memorias
+ausentes ni modificar su identidad.
+
+Las memorias DEV existentes fueron migradas el 18 de diciembre
+de 2026 tras verificar sus copias de seguridad.
+
+No se permite el reset automatico de PROD.
 
 ## 9. Índices e integridad
 
@@ -544,21 +584,26 @@ y orden cuando cambien exclusivamente los recuerdos de otro.
 Los benchmarks medirán latencia, consumo de recursos, crecimiento
 de almacenamiento y concurrencia.
 
-## 13. Orden de implementación
+## 13. Estado de implementacion
 
-1. Actualizar documentación.
-2. Separar esquemas.
-3. Implementar infraestructura SQLite común.
-4. Implementar base central.
-5. Implementar base individual.
-6. Adaptar identidades a UUID.
-7. Implementar MemoryManager.
-8. Adaptar repositorios y recuperación episódica.
-9. Actualizar herramientas DEV.
-10. Validar aislamiento, integridad y rendimiento.
-11. Implementar memoria semántica.
-12. Integrar recuperación cognitiva.
-13. Diseñar e implementar dreaming.
+Completado:
 
-Este documento es una referencia evolutiva y no constituye una
-descripción de funcionalidades ya implementadas en su totalidad.
+- Infraestructura SQLite y esquemas separados.
+- Identidades UUID y aprovisionamiento de memorias.
+- Validacion de propiedad y ciclo de vida.
+- Migracion de memoria individual V1 a V2.
+- Memoria episodica y semantica acumulativa.
+- Recuperacion hibrida y aprendizaje automatico.
+- Motores de busqueda e indexacion compartidos.
+- Validacion de aislamiento y conversaciones persistentes.
+
+Pendiente:
+
+- Inspector cognitivo.
+- Autenticacion y autorizacion.
+- Recuperacion automatica de aprendizajes fallidos.
+- Politica de eliminacion definitiva de conocimiento.
+- Dreaming y memoria consolidada.
+- Validacion de restauracion y concurrencia a largo plazo.
+
+Estado: 18 de diciembre de 2026.

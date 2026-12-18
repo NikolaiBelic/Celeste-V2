@@ -1,10 +1,11 @@
+
 # Celeste V3 — Core Architecture
 
 ## 1. Objetivo
 
-Construir un core cognitivo modular, escalable, mantenible e independiente de la interfaz y del dispositivo donde se ejecute.
+Construir un core cognitivo local, modular, mantenible e independiente de la interfaz y del dispositivo.
 
-La aplicación de escritorio es la prioridad actual. Las futuras implementaciones para otros dispositivos deberán reutilizar el mismo core siempre que las capacidades del hardware lo permitan.
+La aplicación de escritorio constituye la interfaz prioritaria. El core podrá reutilizarse mediante otros transportes o interfaces.
 
 ## 2. Principios arquitectónicos
 
@@ -12,130 +13,146 @@ La aplicación de escritorio es la prioridad actual. Las futuras implementacione
 - Responsabilidad única.
 - Separación entre lógica cognitiva, infraestructura e interfaces.
 - Proveedores de inteligencia artificial intercambiables.
-- Independencia del sistema operativo y del hardware cuando sea posible.
-- Aislamiento de datos y memorias por usuario.
-- Testabilidad de los componentes.
-- Evolución progresiva sin abstracciones prematuras.
+- Aislamiento físico de memorias por usuario.
+- Aprendizaje semántico acumulativo y trazable.
+- Evolución progresiva basada en pruebas y métricas.
+- Ausencia de dependencias del frontend dentro del core.
 
 ## 3. Estructura actual
 
-```text
-apps/core/src/celeste/
-├── config/
-│   └── settings.py
-├── core/
-│   └── assistant.py
-├── embeddings/
-│   ├── ollama.py
-│   └── similarity.py
-├── memory/
-│   ├── episodic/
-│   │   ├── context_expander.py
-│   │   ├── context_selector.py
-│   │   ├── diversity.py
-│   │   ├── embedding_repository.py
-│   │   ├── hybrid_search.py
-│   │   ├── indexer.py
-│   │   ├── recall.py
-│   │   ├── repository.py
-│   │   ├── retriever.py
-│   │   ├── text_search.py
-│   │   └── vector_search.py
-│   ├── retrieval/
-│   │   ├── planner.py
-│   │   └── temporal.py
-│   └── semantic/
-├── providers/
-│   ├── base.py
-│   ├── factory.py
-│   ├── fake.py
-│   ├── gemini.py
-│   └── ollama.py
-└── storage/
-    └── database.py
-```
-
-Los archivos `__init__.py` se omiten del árbol por legibilidad.
-
-## 4. Responsabilidades
-
 | Módulo | Responsabilidad |
 |---|---|
-| `config` | Configuración centralizada y entornos de ejecución. |
-| `core` | Orquestación del asistente y sus componentes. |
-| `embeddings` | Generación de embeddings y operaciones vectoriales reutilizables. |
-| `memory.episodic` | Persistencia, indexación y recuperación de mensajes episódicos. |
-| `memory.semantic` | Futuro aprendizaje, persistencia y recuperación de observaciones semánticas. |
-| `memory.retrieval` | Componentes de recuperación reutilizables entre memorias. |
-| `providers` | Abstracción e implementación de proveedores LLM. |
-| `storage` | Infraestructura SQLite, conexiones, inicialización y migraciones. |
+| `config` | Configuración y entornos. |
+| `core` | Orquestación cognitiva del asistente. |
+| `embeddings` | Generación, almacenamiento, indexación y operaciones vectoriales. |
+| `memory` | Gestión del ciclo de vida de memorias individuales. |
+| `memory.episodic` | Persistencia y recuperación de experiencias conversacionales. |
+| `memory.semantic` | Extracción, aprendizaje y recuperación de observaciones. |
+| `memory.retrieval` | Motores compartidos de recuperación y planificación. |
+| `providers` | Abstracción y conexión con proveedores LLM. |
+| `storage` | Infraestructura, esquemas y conexiones SQLite. |
+| `users` | Identidad, registro y gestión de usuarios. |
 
-Los repositorios específicos de cada dominio deben permanecer dentro del módulo al que pertenecen.
+Los repositorios especializados permanecen en sus respectivos dominios.
 
-## 5. Evolución prevista
+Los algoritmos genéricos de búsqueda vectorial, textual y fusión RRF se implementan una única vez.
 
-Los siguientes módulos se incorporarán cuando exista una necesidad funcional:
+## 4. Memoria episódica
 
-- `users`: identidad y gestión de usuarios.
-- `memory.consolidated`: conocimiento consolidado.
-- `dreaming`: investigación, interpretación y consolidación de memorias.
-- `tools`: ejecución controlada de acciones.
-- `security`: autenticación, autorización y protección de datos.
-- `audio`: procesamiento e interacción por voz.
-- `scheduler`: tareas programadas, alarmas y recordatorios.
-- `devices`: integraciones específicas de dispositivos.
+Conserva los mensajes originales y sus metadatos.
 
-Esta lista representa una dirección arquitectónica, no una estructura definitiva ni un compromiso de implementación.
+La recuperación utiliza:
 
-El motor de dreaming será independiente de las memorias que consulta y consolida.
+- Embeddings y similitud coseno.
+- SQLite FTS5 y BM25.
+- Reciprocal Rank Fusion.
+- Planificación temporal.
+- Expansión y selección de contexto.
+- Eliminación de duplicados dentro del contexto recuperado.
 
-## 6. Entornos
+La memoria episódica constituye la fuente primaria de evidencia conversacional.
 
-Celeste dispone de dos entornos independientes:
+## 5. Memoria semántica
 
-| Entorno | Base de datos | Logging |
+Almacena observaciones acumulativas expresadas en lenguaje natural.
+
+El aprendizaje utiliza el mensaje actual y una ventana de contexto anterior.
+
+Las observaciones pueden conservar hechos, preferencias, intenciones, incertidumbres y correcciones.
+
+No se realizan operaciones destructivas de actualización del conocimiento durante el aprendizaje ordinario.
+
+Las observaciones se relacionan con mensajes episódicos mediante evidencias.
+
+El procesamiento utiliza un registro persistente de resultados para evitar duplicaciones causadas por reprocesar un mismo mensaje.
+
+Las observaciones pueden contener errores de interpretación. La trazabilidad no implica que su contenido sea necesariamente correcto.
+
+## 6. Ciclo cognitivo actual
+
+1. Validación de identidad y componentes.
+2. Recuperación del contexto reciente.
+3. Planificación y recuperación episódica.
+4. Recuperación semántica y evidencias.
+5. Construcción del contexto para el LLM.
+6. Generación de respuesta.
+7. Persistencia episódica e indexación.
+8. Entrega de la respuesta.
+9. Aprendizaje semántico mediante tarea asíncrona.
+
+Cuando las recuperaciones utilizan el mismo proveedor de embeddings, comparten el embedding de consulta durante el turno.
+
+El aprendizaje pendiente puede completarse antes de iniciar otro turno mediante `flush_learning`.
+
+Actualmente se presupone procesamiento secuencial por instancia del asistente.
+
+## 7. Persistencia
+
+- Base SQLite central con identidades y registro de memorias.
+- Base SQLite independiente por UUID de usuario.
+- Verificación de propiedad de la memoria.
+- Aislamiento estadístico de los índices FTS5.
+- Esquema central V1.
+- Esquema de memoria individual V2.
+- Migraciones explícitas y verificadas.
+
+La separación física no sustituye a la autenticación y autorización, pendientes de implementación.
+
+## 8. Entornos
+
+| Entorno | Base central | Logging |
 |---|---|---|
 | DEV | `celeste_test.db` | DEBUG |
 | PROD | `celeste.db` | INFO |
 
 La selección se realiza mediante `CELESTE_ENV`.
 
-Ambos entornos utilizan el mismo código y esquema de persistencia, pero mantienen sus datos separados.
+Los entornos utilizan el mismo código con almacenamiento independiente.
 
-## 7. Tests
+## 9. Interfaz de escritorio
 
-La estructura de tests debe reflejar la organización de los módulos del core.
+La interfaz utiliza Tauri, Rust, React y TypeScript.
 
-```text
-tests/unit/
-├── config/
-├── core/
-├── embeddings/
-├── memory/
-│   ├── episodic/
-│   └── retrieval/
-└── providers/
-```
+El frontend no accede directamente a SQLite ni implementa lógica cognitiva.
 
-Los tests utilizan bases de datos temporales e independientes de DEV y PROD.
+La comunicación con Python se realizará mediante una interfaz de aplicación y un transporte local independiente.
 
-Cada refactorización debe validarse mediante la suite completa antes de introducir cambios funcionales adicionales.
+La integración persistente del proceso Python está pendiente de implementación.
 
-## 8. Estado inicial
+## 10. Validación
 
-Fecha: 16 de diciembre de 2026.
+Estado a 18 de diciembre de 2026:
 
-- Reorganización del código fuente completada.
-- Imports actualizados.
-- Tests reorganizados.
-- 219 tests superados.
-- Una advertencia de depreciación procedente de Google GenAI.
-- Comportamiento episódico anterior conservado.
-- Nuevo esquema SQLite documentado, pendiente de implementación.
-- Sistema multiusuario pendiente de implementación.
-- Memoria semántica pendiente de implementación.
-- Dreaming pendiente de diseño e implementación.
+- 613 tests automatizados superados.
+- Validación real con Gemma 4 12B y BGE-M3.
+- Aprendizaje y recuperación semántica automática.
+- Recuperación episódica y semántica independiente.
+- Aislamiento multiusuario validado en los escenarios de prueba.
+- Migración DEV de memoria V1 a V2 sin pérdida de registros.
+- Conversaciones persistentes recuperadas tras reiniciar.
+- Auditoría estática sin módulos huérfanos detectados.
 
-## 9. Documentación relacionada
+## 11. Limitaciones conocidas
+
+- El extractor puede generar observaciones redundantes.
+- La atribución de evidencias todavía requiere refinamiento.
+- Las observaciones contradictorias no se consolidan automáticamente.
+- Las puntuaciones RRF no representan probabilidades de relevancia.
+- No existe todavía aprendizaje retrospectivo automático.
+- El aprendizaje fallido no dispone de un sistema automático de reintentos.
+- Las trazas cognitivas estructuradas están pendientes.
+
+## 12. Evolución prevista
+
+- Interfaz de escritorio funcional.
+- Inspector de memoria y laboratorio de modelos.
+- Memoria consolidada y dreaming.
+- Herramientas, permisos y seguridad.
+- Reconocimiento de voz y participación multiusuario.
+- Alarmas, recordatorios e integraciones de dispositivos.
+
+La implementación de nuevos componentes estará condicionada por necesidades funcionales y resultados de pruebas.
+
+## 13. Documentación relacionada
 
 - [Arquitectura de la base de datos](database.md)
