@@ -1,6 +1,13 @@
+from dataclasses import asdict
 from typing import Any
 
-from celeste.application.runtime import ApplicationRuntime
+from celeste.application.runtime import (
+    ApplicationRuntime,
+    MAX_HISTORY_LIMIT,
+    NoActiveUserError,
+    SessionMismatchError,
+)
+
 from celeste.users.models import User
 
 from celeste.ipc.server import (
@@ -35,19 +42,12 @@ def _require_empty_params(
         )
 
 
-def _require_string_param(
+def _read_string_param(
     params: dict[str, Any],
     name: str,
 ) -> str:
 
-    if set(params) != {name}:
-
-        raise IpcMethodError(
-            "INVALID_PARAMS",
-            f"Expected parameter: {name}",
-        )
-
-    value = params[name]
+    value = params.get(name)
 
     if (
         not isinstance(value, str)
@@ -60,6 +60,24 @@ def _require_string_param(
         )
 
     return value.strip()
+
+
+def _require_string_param(
+    params: dict[str, Any],
+    name: str,
+) -> str:
+
+    if set(params) != {name}:
+
+        raise IpcMethodError(
+            "INVALID_PARAMS",
+            f"Expected parameter: {name}",
+        )
+
+    return _read_string_param(
+        params,
+        name,
+    )
 
 
 class ApplicationHandlers:
@@ -83,6 +101,8 @@ class ApplicationHandlers:
                 self.register_initial_admin
             ),
             "users.register": self.register_user,
+            "chat.history": self.chat_history,
+            "chat.respond": self.chat_respond,
         }
 
     async def status(
@@ -176,6 +196,113 @@ class ApplicationHandlers:
 
         return {
             "user": _serialize_user(user),
+        }
+
+    async def chat_history(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {"user_id", "limit"}:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: user_id, limit",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        limit = params["limit"]
+
+        if (
+            type(limit) is not int
+            or not 1 <= limit <= MAX_HISTORY_LIMIT
+        ):
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                f"History limit must be between "
+                f"1 and {MAX_HISTORY_LIMIT}",
+            )
+
+        try:
+
+            messages = await self._runtime.get_history(
+                expected_user_id=user_id,
+                limit=limit,
+            )
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        return {
+            "user_id": user_id,
+            "messages": [
+                asdict(message)
+                for message in messages
+            ],
+        }
+
+    async def chat_respond(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {"user_id", "message"}:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: user_id, message",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        message = _read_string_param(
+            params,
+            "message",
+        )
+
+        try:
+
+            response = await self._runtime.respond(
+                message,
+                expected_user_id=user_id,
+            )
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        return {
+            "user_id": user_id,
+            "response": response,
         }
 
 

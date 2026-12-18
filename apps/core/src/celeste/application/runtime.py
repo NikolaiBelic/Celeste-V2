@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import dataclass
 from functools import partial
 from collections.abc import Callable
+from typing import Literal
 
 from celeste.application.factory import build_assistant
 
@@ -19,6 +20,26 @@ from celeste.memory.manager import MemoryManager
 from celeste.users.models import User, UserSetupState
 from celeste.users.repository import UserRepository
 from celeste.users.service import UserService
+
+
+MAX_HISTORY_LIMIT = 200
+
+
+class NoActiveUserError(RuntimeError):
+    pass
+
+
+class SessionMismatchError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class ChatMessage:
+
+    id: int
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +85,30 @@ class ApplicationRuntime:
             raise RuntimeError(
                 "Application runtime is closed"
             )
+
+    def _require_session(
+        self,
+        expected_user_id: str | None = None,
+    ) -> UserSession:
+
+        self._ensure_open()
+
+        if self._session is None:
+
+            raise NoActiveUserError(
+                "No active user"
+            )
+
+        if (
+            expected_user_id is not None
+            and self._session.user.id != expected_user_id
+        ):
+
+            raise SessionMismatchError(
+                "Expected user does not match active session"
+            )
+
+        return self._session
 
     def get_setup_state(self) -> UserSetupState:
 
@@ -159,19 +204,51 @@ class ApplicationRuntime:
 
             return user
 
+    async def get_history(
+        self,
+        expected_user_id: str,
+        limit: int = 50,
+    ) -> list[ChatMessage]:
+
+        async with self._lock:
+
+            session = self._require_session(
+                expected_user_id
+            )
+
+            if (
+                type(limit) is not int
+                or not 1 <= limit <= MAX_HISTORY_LIMIT
+            ):
+
+                raise ValueError(
+                    f"History limit must be between "
+                    f"1 and {MAX_HISTORY_LIMIT}"
+                )
+
+            messages = (
+                session.assistant.repository.get_recent_messages(
+                    limit=limit
+                )
+            )
+
+            return [
+                ChatMessage(**message)
+                for message in messages
+            ]
+
     async def respond(
         self,
         message: str,
+        *,
+        expected_user_id: str | None = None,
     ) -> str:
 
         async with self._lock:
 
-            self._ensure_open()
-
-            if self._session is None:
-                raise RuntimeError(
-                    "No active user"
-                )
+            session = self._require_session(
+                expected_user_id
+            )
 
             message = message.strip()
 
@@ -180,7 +257,7 @@ class ApplicationRuntime:
                     "Message cannot be empty"
                 )
 
-            return await self._session.assistant.respond(
+            return await session.assistant.respond(
                 message
             )
 
