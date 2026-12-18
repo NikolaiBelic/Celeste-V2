@@ -1,0 +1,196 @@
+.session-panel {
+  margin-bottom: 1.6rem;
+  padding-bottom: 1.4rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.session-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.session-header h3 {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.session-refresh {
+  background: transparent;
+  border: 0;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.session-refresh:hover:not(:disabled) {
+  color: var(--celeste-accent);
+}
+
+.session-refresh:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.session-active-user {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 1.4rem;
+}
+
+.session-active-user strong {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.session-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.55rem;
+  font-weight: 600;
+  letter-spacing: 0.12rem;
+  text-transform: uppercase;
+}
+
+.session-users {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.session-user {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.75rem;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.session-user:hover:not(:disabled) {
+  border-color: rgba(var(--celeste-accent-rgb), 0.45);
+  background: rgba(var(--celeste-accent-rgb), 0.04);
+}
+
+.session-user.active {
+  border-color: rgba(var(--celeste-accent-rgb), 0.55);
+  background: rgba(var(--celeste-accent-rgb), 0.07);
+  cursor: default;
+}
+
+.session-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.session-user.active .session-avatar {
+  color: var(--celeste-accent);
+}
+
+.session-user-details {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0.2rem;
+}
+
+.session-user-details strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.session-user-details > span {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+
+.session-selected {
+  flex-shrink: 0;
+  font-size: 0.6rem;
+  color: var(--celeste-accent);
+}
+
+.session-message {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.session-error {
+  padding: 0.75rem;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 0.4rem;
+  background: rgba(239, 68, 68, 0.06);
+  color: #fca5a5;
+  font-size: 0.72rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.session-error p {
+  margin: 0.4rem 0 0;
+}
+
+.session-setup {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.session-setup label {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.session-setup input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.7rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.session-primary {
+  padding: 0.7rem;
+  border-radius: 0.3rem;
+  border: 1px solid rgba(var(--celeste-accent-rgb), 0.5);
+  background: rgba(var(--celeste-accent-rgb), 0.12);
+  color: var(--celeste-accent);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.session-primary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.session-panel button:focus-visible,
+.session-panel input:focus-visible {
+  outline: 1px solid var(--celeste-accent);
+  outline-offset: 3px;
+}

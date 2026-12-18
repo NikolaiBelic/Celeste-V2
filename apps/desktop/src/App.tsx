@@ -10,12 +10,21 @@ import {
   type CoreHealth,
 } from "./ipc/core";
 
+import { useSession } from "./application/useSession";
+
+import {
+  SessionPanel,
+} from "./components/session/SessionPanel";
+
 
 type DebugEvent = {
   id: number;
   type: "system" | "state";
   message: string;
 };
+
+
+type DebugTab = "all" | "system";
 
 
 type CoreConnection =
@@ -38,10 +47,14 @@ function App() {
 
   const [debugOpen, setDebugOpen] = useState(false);
 
+  const [debugTab, setDebugTab] = useState<DebugTab>("all");
+
   const [coreConnection, setCoreConnection] =
     useState<CoreConnection>({
       status: "checking",
     });
+
+  const session = useSession();
 
 
   useEffect(() => {
@@ -132,14 +145,21 @@ function App() {
   ];
 
 
+  const visibleEvents = debugEvents.filter(
+    (event) => (
+      debugTab === "all" || event.type === "system"
+    ),
+  );
+
+
   return (
     <main className={`celeste-app ${debugOpen ? "debug-open" : ""}`}>
+
       <section className="celeste-stage">
 
         <div className="ambient ambient-one" />
         <div className="ambient ambient-two" />
 
-        {/* Capa 3D: ocupa todo el stage */}
         <div className="visualizer-container">
           <ActiveVisualizer
             state={celesteState}
@@ -148,7 +168,6 @@ function App() {
           />
         </div>
 
-        {/* Interfaz superpuesta al mundo 3D */}
         <div className="celeste-presence">
 
           <span className="celeste-name">CELESTE</span>
@@ -182,7 +201,10 @@ function App() {
 
       </section>
 
-      <aside className={`debug-panel ${debugOpen ? "open" : ""}`}>
+      <aside
+        className={`debug-panel ${debugOpen ? "open" : ""}`}
+        inert={!debugOpen}
+      >
 
         <header className="debug-header">
 
@@ -204,19 +226,39 @@ function App() {
 
         <nav className="debug-tabs" aria-label="Debug">
 
-          <button className="active" type="button">
+          <button
+            className={debugTab === "all" ? "active" : ""}
+            type="button"
+            aria-pressed={debugTab === "all"}
+            onClick={() => setDebugTab("all")}
+          >
             ALL
           </button>
 
-          <button type="button">CHAT</button>
-          <button type="button">EVENTS</button>
-          <button type="button">SYSTEM</button>
+          <button type="button" disabled>
+            CHAT
+          </button>
+
+          <button type="button" disabled>
+            EVENTS
+          </button>
+
+          <button
+            className={debugTab === "system" ? "active" : ""}
+            type="button"
+            aria-pressed={debugTab === "system"}
+            onClick={() => setDebugTab("system")}
+          >
+            SYSTEM
+          </button>
 
         </nav>
 
         <div className="debug-content">
 
-          {debugEvents.map((event) => (
+          <SessionPanel session={session} />
+
+          {visibleEvents.map((event) => (
             <article className="debug-event" key={event.id}>
 
               <span className={`event-type ${event.type}`}>
