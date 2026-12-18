@@ -23,6 +23,8 @@ from celeste.memory.episodic.retriever import MemoryRetriever
 from celeste.memory.episodic.context_expander import ContextExpander
 from celeste.memory.episodic.context_selector import ContextSelector
 from celeste.memory.retrieval.planner import QueryPlanner
+from celeste.memory.episodic.text_search import TextSearch
+from celeste.memory.episodic.hybrid_search import HybridSearch
 
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 
@@ -91,8 +93,19 @@ def build_assistant(
 
     search = VectorSearch(database)
 
+    text_search = TextSearch(database)
+
+    hybrid_search = HybridSearch(
+        search,
+        text_search,
+    )
+
     planner = QueryPlanner(provider)
-    retriever = MemoryRetriever(search)
+
+    retriever = MemoryRetriever(
+        search,
+        hybrid_search=hybrid_search,
+    )
 
     context_expander = ContextExpander(
         repository,

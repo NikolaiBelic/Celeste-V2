@@ -1,5 +1,5 @@
-
 from celeste.memory.episodic.vector_search import VectorSearch
+from celeste.memory.episodic.hybrid_search import HybridSearch
 from celeste.memory.episodic.diversity import diversify_results
 
 
@@ -10,6 +10,8 @@ class MemoryRetriever:
         search: VectorSearch,
         candidate_limit: int = 50,
         question_factor: float = 0.7,
+        *,
+        hybrid_search: HybridSearch | None = None,
     ) -> None:
 
         if candidate_limit <= 0:
@@ -23,8 +25,67 @@ class MemoryRetriever:
             )
 
         self.search = search
+        self.hybrid_search = hybrid_search
         self.candidate_limit = candidate_limit
         self.question_factor = question_factor
+
+        self._validate_components()
+
+    def _validate_components(self) -> None:
+
+        if self.hybrid_search is None:
+            return
+
+        vector_database = self.search.database
+        hybrid_database = self.hybrid_search.database
+
+        if (
+            vector_database.user_id != hybrid_database.user_id
+            or vector_database.path != hybrid_database.path
+        ):
+            raise ValueError(
+                "Retrieval components must use "
+                "the same memory database"
+            )
+
+    def _search_candidates(
+        self,
+        vector: list[float],
+        model: str,
+        limit: int,
+        query: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> list[dict]:
+
+        filters = {}
+
+        if date_from is not None or date_to is not None:
+
+            filters["date_from"] = date_from
+            filters["date_to"] = date_to
+
+        if self.hybrid_search is not None:
+
+            if query is None or not query.strip():
+                raise ValueError(
+                    "Query is required for hybrid retrieval"
+                )
+
+            return self.hybrid_search.search(
+                query,
+                vector,
+                model=model,
+                limit=limit,
+                **filters,
+            )
+
+        return self.search.search(
+            vector,
+            model=model,
+            limit=limit,
+            **filters,
+        )
 
     def retrieve(
         self,
@@ -33,6 +94,8 @@ class MemoryRetriever:
         limit: int = 5,
         date_from: str | None = None,
         date_to: str | None = None,
+        *,
+        query: str | None = None,
     ) -> list[dict]:
 
         if limit <= 0:
@@ -40,15 +103,18 @@ class MemoryRetriever:
                 "Result limit must be positive"
             )
 
+        self._validate_components()
+
         candidate_limit = max(
             self.candidate_limit,
             limit,
         )
 
-        global_results = self.search.search(
+        global_results = self._search_candidates(
             vector,
             model=model,
             limit=candidate_limit,
+            query=query,
         )
 
         global_ranked = self._rank_candidates(
@@ -63,10 +129,11 @@ class MemoryRetriever:
         if date_from is None and date_to is None:
             return global_unique[:limit]
 
-        temporal_results = self.search.search(
+        temporal_results = self._search_candidates(
             vector,
             model=model,
             limit=candidate_limit,
+            query=query,
             date_from=date_from,
             date_to=date_to,
         )
@@ -106,10 +173,12 @@ class MemoryRetriever:
 
                 seen_ids.add(message_id)
                 seen_content.add(content_key)
-
                 selected.append(result)
 
-        temporal_limit = limit * 2 // 5
+        temporal_limit = max(
+            1,
+            limit * 2 // 5,
+        )
 
         add_results(
             temporal_unique,

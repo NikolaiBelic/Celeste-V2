@@ -29,7 +29,6 @@ class HybridSearch:
             )
 
         self.database = vector_database
-
         self.vector_search = vector_search
         self.text_search = text_search
         self.rank_constant = rank_constant
@@ -40,6 +39,8 @@ class HybridSearch:
         vector: list[float],
         model: str,
         limit: int = 5,
+        date_from: str | None = None,
+        date_to: str | None = None,
     ) -> list[dict]:
 
         if limit <= 0:
@@ -49,15 +50,25 @@ class HybridSearch:
 
         candidate_limit = limit * 3
 
+        temporal_filters = {}
+
+        if date_from is not None:
+            temporal_filters["date_from"] = date_from
+
+        if date_to is not None:
+            temporal_filters["date_to"] = date_to
+
         vector_results = self.vector_search.search(
             vector,
             model=model,
             limit=candidate_limit,
+            **temporal_filters,
         )
 
         text_results = self.text_search.search(
             query,
             limit=candidate_limit,
+            **temporal_filters,
         )
 
         combined = {}
@@ -73,7 +84,6 @@ class HybridSearch:
             ):
 
                 if result["users_id"] != self.database.user_id:
-
                     raise RuntimeError(
                         "Search returned a message "
                         "belonging to another user"

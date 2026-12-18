@@ -679,3 +679,141 @@ def test_hybrid_ranking_is_independent_of_other_memories(
     assert hybrid_before == hybrid.search(
         query, query_vector, model
     )
+
+@pytest.mark.parametrize(
+    "date_from,date_to,expected_indices",
+    [
+        (
+            "2026-06-01T00:00:00+00:00",
+            None,
+            [1, 2],
+        ),
+        (
+            None,
+            "2026-07-01T00:00:00+00:00",
+            [0, 1],
+        ),
+        (
+            "2026-06-01T00:00:00+00:00",
+            "2026-07-01T00:00:00+00:00",
+            [1],
+        ),
+    ],
+)
+def test_hybrid_temporal_filters(
+    tmp_path,
+    date_from,
+    date_to,
+    expected_indices,
+):
+
+    from uuid import uuid4
+    from contextlib import closing
+
+    from celeste.memory.database import MemoryDatabase
+    from celeste.memory.episodic.repository import EpisodicRepository
+    from celeste.memory.episodic.embedding_repository import EmbeddingRepository
+    from celeste.memory.episodic.vector_search import VectorSearch
+    from celeste.memory.episodic.text_search import TextSearch
+
+    database = MemoryDatabase(
+        tmp_path / "memory.db",
+        str(uuid4()),
+    )
+
+    database.create()
+
+    messages = EpisodicRepository(database)
+    embeddings = EmbeddingRepository(database)
+
+    records = [
+        (
+            "Kenya fue al veterinario en mayo.",
+            "2026-05-15T00:00:00+00:00",
+            [1.0, 0.0],
+        ),
+        (
+            "Kenya fue al veterinario en junio.",
+            "2026-06-01T00:00:00+00:00",
+            [0.8, 0.6],
+        ),
+        (
+            "Kenya fue al veterinario en julio.",
+            "2026-07-01T00:00:00+00:00",
+            [1.0, 0.0],
+        ),
+    ]
+
+    message_ids = []
+
+    for content, created_at, vector in records:
+
+        message_id = messages.add_message(
+            "user",
+            content,
+        )
+
+        embeddings.save(
+            message_id,
+            "bge-m3",
+            vector,
+        )
+
+        with closing(database.connect()) as connection:
+
+            connection.execute(
+                """
+                UPDATE episodic_messages
+                SET created_at = ?
+                WHERE id = ?
+                """,
+                (created_at, message_id),
+            )
+
+            connection.commit()
+
+        message_ids.append(message_id)
+
+    vector_search = VectorSearch(database)
+    text_search = TextSearch(database)
+
+    hybrid = HybridSearch(
+        vector_search,
+        text_search,
+    )
+
+    expected_ids = {
+        message_ids[index]
+        for index in expected_indices
+    }
+
+    text_results = text_search.search(
+        "Kenya veterinario",
+        limit=10,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+    hybrid_results = hybrid.search(
+        "Kenya veterinario",
+        [1.0, 0.0],
+        model="bge-m3",
+        limit=10,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+    assert {
+        result["message_id"]
+        for result in text_results
+    } == expected_ids
+
+    assert {
+        result["message_id"]
+        for result in hybrid_results
+    } == expected_ids
+
+    assert all(
+        result["users_id"] == database.user_id
+        for result in hybrid_results
+    )

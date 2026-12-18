@@ -294,6 +294,7 @@ async def test_recall_passes_temporal_range(planned_memory):
         limit=5,
         date_from="2026-12-13",
         date_to="2026-12-14",
+        query="¿Qué hice ayer?",
     )
 
 
@@ -327,6 +328,7 @@ async def test_recall_without_resolved_dates(planned_memory):
         limit=3,
         date_from=None,
         date_to=None,
+        query="¿Cómo me llamo?",
     )
 
 

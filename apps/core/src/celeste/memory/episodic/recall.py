@@ -63,10 +63,21 @@ class MemoryRecall:
                 database.user_id != self.database.user_id
                 or database.path != self.database.path
             ):
+
                 raise ValueError(
                     "Recall components must use "
                     "the same memory database"
                 )
+
+        if (
+            self.retriever is not None
+            and self.hybrid_search is not None
+        ):
+
+            raise ValueError(
+                "Hybrid search must be configured "
+                "inside the memory retriever"
+            )
 
     def _validate_results(
         self,
@@ -78,6 +89,7 @@ class MemoryRecall:
         for result in results:
 
             if result.get("users_id") != user_id:
+
                 raise ValueError(
                     "Memory does not belong to this user"
                 )
@@ -103,7 +115,17 @@ class MemoryRecall:
             date_from = plan.date_from
             date_to = plan.date_to
 
-        vectors = await self.embeddings.embed([query])
+        vectors = await self.embeddings.embed(
+            [query]
+        )
+
+        temporal_filters = {}
+
+        if date_from is not None:
+            temporal_filters["date_from"] = date_from
+
+        if date_to is not None:
+            temporal_filters["date_to"] = date_to
 
         if self.retriever is not None:
 
@@ -113,6 +135,7 @@ class MemoryRecall:
                 limit=limit,
                 date_from=date_from,
                 date_to=date_to,
+                query=query,
             )
 
         elif self.hybrid_search is not None:
@@ -122,6 +145,7 @@ class MemoryRecall:
                 vectors[0],
                 model=self.embeddings.model,
                 limit=limit,
+                **temporal_filters,
             )
 
         else:
@@ -130,6 +154,7 @@ class MemoryRecall:
                 vectors[0],
                 model=self.embeddings.model,
                 limit=limit,
+                **temporal_filters,
             )
 
         self._validate_results(results)
