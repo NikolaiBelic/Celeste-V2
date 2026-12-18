@@ -56,6 +56,10 @@ class UserService:
 
         return self.repository.get(user_id)
 
+    def list_users(self) -> list[User]:
+
+        return self.repository.get_all()
+
     @staticmethod
     def _normalize_display_name(
         display_name: str,
