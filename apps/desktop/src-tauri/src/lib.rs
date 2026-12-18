@@ -56,6 +56,41 @@ struct UserResponse {
     user: UserSummary,
 }
 
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum ChatRole {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ChatMessage {
+    id: i64,
+    role: ChatRole,
+    content: String,
+    created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ChatHistoryResponse {
+    user_id: String,
+    messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ChatResponse {
+    user_id: String,
+    response: String,
+}
+
+fn validate_response_user(expected_user_id: &str, response_user_id: &str) -> Result<(), String> {
+    if expected_user_id != response_user_id {
+        return Err("Response user does not match expected user".into());
+    }
+
+    Ok(())
+}
+
 fn resolve_core_dir() -> io::Result<PathBuf> {
     if let Some(path) = std::env::var_os("CELESTE_CORE_DIR") {
         return Ok(PathBuf::from(path));
@@ -177,6 +212,50 @@ async fn users_register(app: AppHandle, display_name: String) -> Result<UserResp
 }
 
 #[tauri::command]
+async fn chat_history(
+    app: AppHandle,
+    user_id: String,
+    limit: u32,
+) -> Result<ChatHistoryResponse, String> {
+    let response: ChatHistoryResponse = request_core(
+        app,
+        "chat.history",
+        json!({
+            "user_id": &user_id,
+            "limit": limit,
+        }),
+        None,
+    )
+    .await?;
+
+    validate_response_user(&user_id, &response.user_id)?;
+
+    Ok(response)
+}
+
+#[tauri::command]
+async fn chat_respond(
+    app: AppHandle,
+    user_id: String,
+    message: String,
+) -> Result<ChatResponse, String> {
+    let response: ChatResponse = request_core(
+        app,
+        "chat.respond",
+        json!({
+            "user_id": &user_id,
+            "message": message,
+        }),
+        None,
+    )
+    .await?;
+
+    validate_response_user(&user_id, &response.user_id)?;
+
+    Ok(response)
+}
+
+#[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
@@ -278,6 +357,8 @@ pub fn run() {
             users_select,
             users_register_initial_admin,
             users_register,
+            chat_history,
+            chat_respond,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
@@ -345,5 +426,57 @@ mod tests {
         }));
 
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn deserializes_chat_history_response() {
+        let history: ChatHistoryResponse = serde_json::from_value(json!({
+            "user_id": "test-user",
+            "messages": [
+                {
+                    "id": 17,
+                    "role": "user",
+                    "content": "Hola",
+                    "created_at": "2026-12-18T15:00:00+00:00",
+                },
+                {
+                    "id": 18,
+                    "role": "assistant",
+                    "content": "Hola, Nico",
+                    "created_at": "2026-12-18T15:00:01+00:00",
+                },
+            ],
+        }))
+        .unwrap();
+
+        assert_eq!(history.user_id, "test-user");
+        assert_eq!(history.messages.len(), 2);
+
+        assert_eq!(history.messages[0].role, ChatRole::User,);
+
+        assert_eq!(history.messages[1].role, ChatRole::Assistant,);
+
+        assert_eq!(history.messages[0].id, 17);
+    }
+
+    #[test]
+    fn rejects_invalid_chat_message_role() {
+        let result = serde_json::from_value::<ChatMessage>(json!({
+            "id": 1,
+            "role": "unknown",
+            "content": "Test",
+            "created_at": "2026-12-18T15:00:00+00:00",
+        }));
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn rejects_chat_response_for_different_user() {
+        let result = validate_response_user("nico", "pablo");
+
+        assert!(result.is_err());
+
+        assert!(validate_response_user("nico", "nico").is_ok());
     }
 }
