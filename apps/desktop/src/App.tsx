@@ -11,10 +11,11 @@ import {
 } from "./ipc/core";
 
 import { useSession } from "./application/useSession";
+import { useChat } from "./application/useChat";
+import { useCoreLifecycle } from "./application/useCoreLifecycle";
 
-import {
-  SessionPanel,
-} from "./components/session/SessionPanel";
+import { SessionPanel } from "./components/session/SessionPanel";
+import { ChatPanel } from "./components/chat/ChatPanel";
 
 
 type DebugEvent = {
@@ -24,7 +25,7 @@ type DebugEvent = {
 };
 
 
-type DebugTab = "all" | "system";
+type DebugTab = "all" | "system" | "chat";
 
 
 type CoreConnection =
@@ -43,8 +44,6 @@ const stateLabels: Record<CelesteState, string> = {
 
 function App() {
 
-  const [celesteState] = useState<CelesteState>("idle");
-
   const [debugOpen, setDebugOpen] = useState(false);
 
   const [debugTab, setDebugTab] = useState<DebugTab>("all");
@@ -54,7 +53,21 @@ function App() {
       status: "checking",
     });
 
+
   const session = useSession();
+
+  const activeUser =
+    session.state.status === "ready"
+      ? session.state.snapshot.application.active_user
+      : null;
+
+  const chat = useChat(activeUser?.id ?? null);
+
+  const lifecycle = useCoreLifecycle();
+
+
+  const celesteState: CelesteState =
+    chat.isSending ? "thinking" : "idle";
 
 
   useEffect(() => {
@@ -111,19 +124,23 @@ function App() {
 
 
   const connectionLabel =
-    coreConnection.status === "connected"
-      ? "IPC CONNECTED"
-      : coreConnection.status === "error"
-        ? "IPC ERROR"
-        : "IPC CHECKING";
+    lifecycle.isClosing
+      ? "SHUTTING DOWN"
+      : coreConnection.status === "connected"
+        ? "IPC CONNECTED"
+        : coreConnection.status === "error"
+          ? "IPC ERROR"
+          : "IPC CHECKING";
 
 
   const connectionColor =
-    coreConnection.status === "connected"
-      ? "#22c55e"
-      : coreConnection.status === "error"
-        ? "#ef4444"
-        : "#f59e0b";
+    lifecycle.isClosing
+      ? "#f59e0b"
+      : coreConnection.status === "connected"
+        ? "#22c55e"
+        : coreConnection.status === "error"
+          ? "#ef4444"
+          : "#f59e0b";
 
 
   const debugEvents: DebugEvent[] = [
@@ -178,6 +195,22 @@ function App() {
           </div>
 
         </div>
+
+        {lifecycle.isClosing && (
+
+          <div className="lifecycle-notice" role="status">
+            Finishing pending operations before shutdown...
+          </div>
+
+        )}
+
+        {!lifecycle.isClosing && lifecycle.error && (
+
+          <div className="lifecycle-notice error" role="alert">
+            Shutdown failed. Close the window to retry.
+          </div>
+
+        )}
 
         <button
           className="settings-button"
@@ -235,7 +268,12 @@ function App() {
             ALL
           </button>
 
-          <button type="button" disabled>
+          <button
+            className={debugTab === "chat" ? "active" : ""}
+            type="button"
+            aria-pressed={debugTab === "chat"}
+            onClick={() => setDebugTab("chat")}
+          >
             CHAT
           </button>
 
@@ -256,19 +294,45 @@ function App() {
 
         <div className="debug-content">
 
-          <SessionPanel session={session} />
+          <div
+            className="debug-chat-container"
+            hidden={debugTab !== "chat"}
+          >
 
-          {visibleEvents.map((event) => (
-            <article className="debug-event" key={event.id}>
+            <ChatPanel
+              key={activeUser?.id ?? "no-user"}
+              chat={chat}
+              user={activeUser}
+              disabled={lifecycle.isClosing}
+            />
 
-              <span className={`event-type ${event.type}`}>
-                {event.type}
-              </span>
+          </div>
 
-              <p>{event.message}</p>
+          {debugTab !== "chat" && (
 
-            </article>
-          ))}
+            <>
+              <SessionPanel
+                session={session}
+                disabled={
+                  lifecycle.isClosing || chat.isSending
+                }
+              />
+
+              {visibleEvents.map((event) => (
+
+                <article className="debug-event" key={event.id}>
+
+                  <span className={`event-type ${event.type}`}>
+                    {event.type}
+                  </span>
+
+                  <p>{event.message}</p>
+
+                </article>
+
+              ))}
+            </>
+          )}
 
         </div>
 

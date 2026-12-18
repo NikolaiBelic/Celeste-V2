@@ -12,11 +12,13 @@ import "./SessionPanel.css";
 
 type SessionPanelProps = {
   session: SessionController;
+  disabled?: boolean;
 };
 
 
 export function SessionPanel({
   session,
+  disabled = false,
 }: SessionPanelProps) {
 
   const [displayName, setDisplayName] = useState("");
@@ -32,7 +34,7 @@ export function SessionPanel({
 
     const name = displayName.trim();
 
-    if (!name) {
+    if (disabled || !name) {
       return;
     }
 
@@ -50,7 +52,7 @@ export function SessionPanel({
         <button
           type="button"
           className="session-refresh"
-          disabled={state.status === "loading"}
+          disabled={disabled || state.status === "loading"}
           onClick={() => void session.refresh()}
         >
           Refresh
@@ -102,6 +104,7 @@ export function SessionPanel({
                 onChange={(event) => {
                   setDisplayName(event.target.value);
                 }}
+                disabled={disabled}
                 required
                 autoComplete="off"
               />
@@ -109,7 +112,7 @@ export function SessionPanel({
               <button
                 type="submit"
                 className="session-primary"
-                disabled={!displayName.trim()}
+                disabled={disabled || !displayName.trim()}
               >
                 Create administrator
               </button>
@@ -162,7 +165,7 @@ export function SessionPanel({
                       className={
                         `session-user ${active ? "active" : ""}`
                       }
-                      disabled={active}
+                      disabled={disabled || active}
                       aria-pressed={active}
                       onClick={() => {
                         void session.select(user.id);
