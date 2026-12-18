@@ -1,4 +1,3 @@
-
 from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.text_search import TextSearch
 
@@ -13,7 +12,23 @@ class HybridSearch:
     ) -> None:
 
         if rank_constant <= 0:
-            raise ValueError("Rank constant must be positive")
+            raise ValueError(
+                "Rank constant must be positive"
+            )
+
+        vector_database = vector_search.database
+        text_database = text_search.database
+
+        if (
+            vector_database.user_id != text_database.user_id
+            or vector_database.path != text_database.path
+        ):
+            raise ValueError(
+                "Search components must use "
+                "the same memory database"
+            )
+
+        self.database = vector_database
 
         self.vector_search = vector_search
         self.text_search = text_search
@@ -21,7 +36,6 @@ class HybridSearch:
 
     def search(
         self,
-        users_id: int,
         query: str,
         vector: list[float],
         model: str,
@@ -29,30 +43,37 @@ class HybridSearch:
     ) -> list[dict]:
 
         if limit <= 0:
-            raise ValueError("Search limit must be positive")
+            raise ValueError(
+                "Search limit must be positive"
+            )
 
         candidate_limit = limit * 3
 
         vector_results = self.vector_search.search(
-            users_id,
             vector,
             model=model,
             limit=candidate_limit,
         )
 
         text_results = self.text_search.search(
-            users_id,
             query,
             limit=candidate_limit,
         )
 
         combined = {}
 
-        for results in (vector_results, text_results):
+        for results in (
+            vector_results,
+            text_results,
+        ):
 
-            for rank, result in enumerate(results, start=1):
+            for rank, result in enumerate(
+                results,
+                start=1,
+            ):
 
-                if result["users_id"] != users_id:
+                if result["users_id"] != self.database.user_id:
+
                     raise RuntimeError(
                         "Search returned a message "
                         "belonging to another user"
@@ -61,6 +82,7 @@ class HybridSearch:
                 message_id = result["message_id"]
 
                 if message_id not in combined:
+
                     combined[message_id] = {
                         **result,
                         "score": 0.0,

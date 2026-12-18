@@ -1,19 +1,28 @@
-
-from contextlib import closing
+import sqlite3
 
 import pytest
 
-from celeste.storage.database import Database
-from celeste.users import UserRepository
+from uuid import uuid4
+from contextlib import closing
+
+from celeste.memory.database import MemoryDatabase
 from celeste.memory.episodic.repository import EpisodicRepository
 from celeste.memory.episodic.text_search import TextSearch
 
 
 @pytest.fixture
 def database(tmp_path):
-    db = Database(tmp_path / "test.db")
-    db.initialize()
-    return db
+
+    user_id = str(uuid4())
+
+    database = MemoryDatabase(
+        tmp_path / f"{user_id}.db",
+        user_id,
+    )
+
+    database.create()
+
+    return database
 
 
 @pytest.fixture
@@ -26,40 +35,26 @@ def search(database):
     return TextSearch(database)
 
 
-@pytest.fixture
-def users(database):
-    repository = UserRepository(database)
-
-    return (
-        repository.create("Nico", is_admin=True),
-        repository.create("Pablo"),
-    )
-
-
 def test_fts_rebuild_preserves_all_messages(
     database,
     repository,
     search,
-    users,
 ):
-    nico, pablo = users
 
     first = repository.add_message(
-        nico.id,
         "user",
         "Kenya pesa 16 kilos.",
     )
 
     second = repository.add_message(
-        pablo.id,
-        "user",
+        "assistant",
         "Kenya es una perra.",
     )
 
     with closing(database.connect()) as connection:
 
         connection.execute("""
-            INSERT INTO episodic_messages_fts(
+            INSERT INTO episodic_messages_fts (
                 episodic_messages_fts
             )
             VALUES ('delete-all')
@@ -67,11 +62,10 @@ def test_fts_rebuild_preserves_all_messages(
 
         connection.commit()
 
-        assert search.search(nico.id, "Kenya") == []
-        assert search.search(pablo.id, "Kenya") == []
+        assert search.search("Kenya") == []
 
         connection.execute("""
-            INSERT INTO episodic_messages_fts(
+            INSERT INTO episodic_messages_fts (
                 episodic_messages_fts
             )
             VALUES ('rebuild')
@@ -79,27 +73,25 @@ def test_fts_rebuild_preserves_all_messages(
 
         connection.commit()
 
-    assert [
-        result["message_id"]
-        for result in search.search(nico.id, "Kenya")
-    ] == [first]
+    results = search.search("Kenya")
 
-    assert [
+    assert len(results) == 2
+
+    assert {
         result["message_id"]
-        for result in search.search(pablo.id, "Kenya")
-    ] == [second]
+        for result in results
+    } == {first, second}
+
+    assert len(repository.get_messages()) == 2
 
 
 def test_fts_rebuild_does_not_duplicate_results(
     database,
     repository,
     search,
-    users,
 ):
-    nico, _ = users
 
     message_id = repository.add_message(
-        nico.id,
         "user",
         "Estuve de viaje en Asturias.",
     )
@@ -107,8 +99,9 @@ def test_fts_rebuild_does_not_duplicate_results(
     with closing(database.connect()) as connection:
 
         for _ in range(3):
+
             connection.execute("""
-                INSERT INTO episodic_messages_fts(
+                INSERT INTO episodic_messages_fts (
                     episodic_messages_fts
                 )
                 VALUES ('rebuild')
@@ -116,7 +109,7 @@ def test_fts_rebuild_does_not_duplicate_results(
 
         connection.commit()
 
-    results = search.search(nico.id, "Asturias")
+    results = search.search("Asturias")
 
     assert len(results) == 1
     assert results[0]["message_id"] == message_id
@@ -125,22 +118,200 @@ def test_fts_rebuild_does_not_duplicate_results(
 def test_fts_results_survive_database_reopening(
     database,
     repository,
-    users,
 ):
-    nico, _ = users
 
     message_id = repository.add_message(
-        nico.id,
         "user",
         "Mi perra se llama Kenya.",
     )
 
-    reopened_database = Database(database.path)
-    reopened_database.initialize()
+    reopened_database = MemoryDatabase(
+        database.path,
+        database.user_id,
+    )
+
+    reopened_database.validate()
 
     search = TextSearch(reopened_database)
 
-    results = search.search(nico.id, "Kenya")
+    results = search.search("Kenya")
 
     assert len(results) == 1
     assert results[0]["message_id"] == message_id
+
+
+@pytest.fixture(
+    params=[
+        (
+            "episodic_messages",
+            "episodic_messages_fts",
+        ),
+        (
+            "semantic_observations",
+            "semantic_observations_fts",
+        ),
+    ]
+)
+def indexed_table(request):
+
+    return request.param
+
+
+def insert_content(
+    connection,
+    table,
+    content,
+):
+
+    timestamp = "2026-12-18T10:00:00+00:00"
+
+    if table == "episodic_messages":
+
+        return connection.execute("""
+            INSERT INTO episodic_messages (
+                role,
+                content,
+                created_at
+            )
+            VALUES ('user', ?, ?)
+        """, (
+            content,
+            timestamp,
+        )).lastrowid
+
+    return connection.execute("""
+        INSERT INTO semantic_observations (
+            content,
+            created_at
+        )
+        VALUES (?, ?)
+    """, (
+        content,
+        timestamp,
+    )).lastrowid
+
+
+def check_fts_integrity(connection, index):
+
+    connection.execute(f"""
+        INSERT INTO {index} (
+            {index},
+            rank
+        )
+        VALUES ('integrity-check', 1)
+    """)
+
+
+def test_fts_detects_and_recovers_index_drift(
+    database,
+    indexed_table,
+):
+
+    table, index = indexed_table
+
+    with closing(database.connect()) as connection:
+
+        insert_content(
+            connection,
+            table,
+            "Kenya pesa 16 kilos.",
+        )
+
+        connection.commit()
+
+        check_fts_integrity(connection, index)
+
+        connection.execute(f"""
+            INSERT INTO {index} ({index})
+            VALUES ('delete-all')
+        """)
+
+        connection.commit()
+
+        with pytest.raises(sqlite3.DatabaseError):
+
+            check_fts_integrity(
+                connection,
+                index,
+            )
+
+        connection.rollback()
+
+        connection.execute(f"""
+            INSERT INTO {index} ({index})
+            VALUES ('rebuild')
+        """)
+
+        connection.commit()
+
+        check_fts_integrity(connection, index)
+
+        results = connection.execute(f"""
+            SELECT rowid
+            FROM {index}
+            WHERE {index} MATCH ?
+        """, ("Kenya",)).fetchall()
+
+        assert len(results) == 1
+
+
+def test_fts_integrity_after_insert_update_delete(
+    database,
+    indexed_table,
+):
+
+    table, index = indexed_table
+
+    with closing(database.connect()) as connection:
+
+        message_id = insert_content(
+            connection,
+            table,
+            "Kenya pesa 16 kilos.",
+        )
+
+        connection.commit()
+
+        check_fts_integrity(connection, index)
+
+        connection.execute(f"""
+            UPDATE {table}
+            SET content = ?
+            WHERE id = ?
+        """, (
+            "Kenya pesa 15 kilos.",
+            message_id,
+        ))
+
+        connection.commit()
+
+        check_fts_integrity(connection, index)
+
+        assert connection.execute(f"""
+            SELECT rowid
+            FROM {index}
+            WHERE {index} MATCH ?
+        """, ("16",)).fetchall() == []
+
+        results = connection.execute(f"""
+            SELECT rowid
+            FROM {index}
+            WHERE {index} MATCH ?
+        """, ("15",)).fetchall()
+
+        assert len(results) == 1
+
+        connection.execute(f"""
+            DELETE FROM {table}
+            WHERE id = ?
+        """, (message_id,))
+
+        connection.commit()
+
+        check_fts_integrity(connection, index)
+
+        assert connection.execute(f"""
+            SELECT rowid
+            FROM {index}
+            WHERE {index} MATCH ?
+        """, ("Kenya",)).fetchall() == []

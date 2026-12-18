@@ -1,19 +1,21 @@
-
 import re
 
 from contextlib import closing
 
-from celeste.storage.database import Database
+from celeste.memory.database import MemoryDatabase
 
 
 class TextSearch:
 
-    def __init__(self, database: Database) -> None:
+    def __init__(
+        self,
+        database: MemoryDatabase,
+    ) -> None:
+
         self.database = database
 
     def search(
         self,
-        users_id: int,
         query: str,
         limit: int = 5,
     ) -> list[dict]:
@@ -23,26 +25,29 @@ class TextSearch:
                 "Search limit must be positive"
             )
 
-        terms = re.findall(r"[^\W_]+", query)
+        terms = re.findall(
+            r"[^\W_]+",
+            query,
+        )
 
         if not terms:
             return []
 
         terms = list(dict.fromkeys(
-            term.lower() for term in terms
+            term.lower()
+            for term in terms
         ))
 
         fts_query = " OR ".join(
-            f'"{term}"' for term in terms
+            f'"{term}"'
+            for term in terms
         )
 
         with closing(self.database.connect()) as connection:
 
-            rows = connection.execute(
-                """
+            rows = connection.execute("""
                 SELECT
                     m.id AS message_id,
-                    m.users_id,
                     m.role,
                     m.content,
                     m.created_at,
@@ -51,15 +56,17 @@ class TextSearch:
                 INNER JOIN episodic_messages AS m
                     ON m.id = episodic_messages_fts.rowid
                 WHERE episodic_messages_fts MATCH ?
-                  AND m.users_id = ?
                 ORDER BY score ASC, m.id DESC
                 LIMIT ?
-                """,
-                (
-                    fts_query,
-                    users_id,
-                    limit,
-                ),
-            ).fetchall()
+            """, (
+                fts_query,
+                limit,
+            )).fetchall()
 
-        return [dict(row) for row in rows]
+        return [
+            {
+                **dict(row),
+                "users_id": self.database.user_id,
+            }
+            for row in rows
+        ]

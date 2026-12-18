@@ -1,48 +1,95 @@
-
 import asyncio
 import logging
+import sqlite3
 
 from time import perf_counter
 
-from celeste.core.assistant import Celeste
-from celeste.providers import create_provider
 from celeste.config import load_settings
-from celeste.storage.database import Database
-from celeste.memory.episodic.repository import ConversationRepository
+from celeste.core.assistant import Celeste
+from celeste.providers import LLMProvider, create_provider
+from celeste.storage.central import CentralDatabase
+
+from celeste.users.models import User, UserSetupState
+from celeste.users.repository import UserRepository
+from celeste.users.service import UserService
+
+from celeste.memory.manager import MemoryManager
+from celeste.memory.episodic.repository import EpisodicRepository
 from celeste.memory.episodic.embedding_repository import EmbeddingRepository
-from celeste.embeddings.ollama import OllamaEmbeddingProvider
-from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.recall import MemoryRecall
 from celeste.memory.episodic.indexer import MemoryIndexer
-from celeste.memory.retrieval.planner import QueryPlanner
 from celeste.memory.episodic.retriever import MemoryRetriever
 from celeste.memory.episodic.context_expander import ContextExpander
 from celeste.memory.episodic.context_selector import ContextSelector
+from celeste.memory.retrieval.planner import QueryPlanner
+
+from celeste.embeddings.ollama import OllamaEmbeddingProvider
 
 
-async def main():
-    settings = load_settings()
+logger = logging.getLogger(__name__)
 
-    logging.basicConfig(
-        level=logging.WARNING,
-        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-        datefmt="%H:%M:%S",
-    )
 
-    logging.getLogger("celeste").setLevel(
-        settings.log_level
-    )
+def show_users(repository: UserRepository) -> list[User]:
 
-    database = Database(settings.database_path)
-    database.initialize()
+    users = repository.get_all()
 
-    repository = ConversationRepository(database)
+    print("\nUsuarios registrados:")
+
+    for index, user in enumerate(users, start=1):
+
+        role = (
+            "Administrador"
+            if user.is_admin
+            else "Usuario"
+        )
+
+        print(
+            f"[{index}] {user.display_name} "
+            f"| {role} | {user.id}"
+        )
+
+    return users
+
+
+def select_user(repository: UserRepository) -> User:
+
+    users = show_users(repository)
+
+    if not users:
+        raise RuntimeError("No registered users")
+
+    while True:
+
+        selection = input(
+            "\nSelecciona un usuario: "
+        ).strip()
+
+        try:
+            index = int(selection)
+        except ValueError:
+            print("Selección inválida.")
+            continue
+
+        if 1 <= index <= len(users):
+            return users[index - 1]
+
+        print("Usuario inexistente.")
+
+
+def build_assistant(
+    user: User,
+    memory_manager: MemoryManager,
+    provider: LLMProvider,
+    embeddings: OllamaEmbeddingProvider,
+) -> Celeste:
+
+    database = memory_manager.for_user(user.id)
+
+    repository = EpisodicRepository(database)
     embedding_repository = EmbeddingRepository(database)
 
-    provider = create_provider()
-
-    embeddings = OllamaEmbeddingProvider()
-    search = SemanticSearch(database)
+    search = VectorSearch(database)
 
     planner = QueryPlanner(provider)
     retriever = MemoryRetriever(search)
@@ -71,7 +118,7 @@ async def main():
         embedding_repository,
     )
 
-    celeste = Celeste(
+    return Celeste(
         provider=provider,
         repository=repository,
         memory=memory,
@@ -79,17 +126,125 @@ async def main():
         memory_limit=5,
     )
 
+
+def show_active_user(
+    user: User,
+    celeste: Celeste,
+) -> None:
+
+    print("\n" + "-" * 60)
+    print(f"Usuario activo: {user.display_name}")
+    print(f"UUID: {user.id}")
+    print(f"Memoria: {celeste.database.path}")
+    print("-" * 60)
+
+
+async def main():
+
+    settings = load_settings()
+
+    if not settings.is_dev:
+        raise RuntimeError(
+            "Experimental chat is only available in DEV"
+        )
+
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+    logging.getLogger("celeste").setLevel(
+        settings.log_level
+    )
+
+    central_database = CentralDatabase(
+        settings.database_path
+    )
+
+    central_database.initialize()
+
+    user_repository = UserRepository(
+        central_database
+    )
+
+    memory_manager = MemoryManager(
+        central_database,
+        settings.memory_dir,
+    )
+
+    user_service = UserService(
+        user_repository,
+        memory_manager,
+    )
+
+    setup_state = user_service.get_setup_state()
+
     print("=" * 60)
     print("CELESTE V3")
     print(f"Entorno: {settings.environment.upper()}")
-    print(f"Base de datos: {settings.database_path}")
+    print(f"Base central: {settings.database_path}")
+    print(f"Memorias: {settings.memory_dir}")
     print(f"Nivel de logging: {settings.log_level}")
-    print(f"Conversación: {celeste.conversation_id}")
-    print("Comandos: /new, /exit")
     print("=" * 60)
 
+    if setup_state == UserSetupState.INITIAL_SETUP_REQUIRED:
+
+        print("\nPrimera inicialización de Celeste.")
+        print("El primer usuario será el administrador.")
+
+        while True:
+
+            display_name = input(
+                "Nombre o apodo: "
+            ).strip()
+
+            if display_name:
+                break
+
+            print("El nombre no puede estar vacío.")
+
+        active_user = user_service.register_initial_admin(
+            display_name
+        )
+
+        print(
+            f"\nAdministrador registrado: "
+            f"{active_user.display_name}"
+        )
+
+    elif setup_state == UserSetupState.ADMIN_RECOVERY_REQUIRED:
+
+        raise RuntimeError(
+            "Administrator recovery is required"
+        )
+
+    else:
+
+        active_user = select_user(user_repository)
+
+    provider = create_provider()
+
+    embeddings = OllamaEmbeddingProvider()
+
+    celeste = build_assistant(
+        active_user,
+        memory_manager,
+        provider,
+        embeddings,
+    )
+
+    show_active_user(active_user, celeste)
+
+    print(
+        "Comandos: /users, /register, /switch, /exit"
+    )
+
     while True:
-        message = input("\nTú: ").strip()
+
+        message = input(
+            f"\nTú ({active_user.display_name}): "
+        ).strip()
 
         if not message:
             continue
@@ -97,25 +252,101 @@ async def main():
         if message == "/exit":
             break
 
-        if message == "/new":
-            celeste = Celeste(
-                provider=provider,
-                repository=repository,
-                memory=memory,
-                indexer=indexer,
-                memory_limit=5,
-            )
+        if message == "/users":
 
-            print(
-                f"\nNueva conversación: "
-                f"{celeste.conversation_id}"
+            show_users(user_repository)
+            continue
+
+        if message == "/register":
+
+            display_name = input(
+                "Nombre del nuevo usuario: "
+            ).strip()
+
+            try:
+
+                user = user_service.register_user(
+                    display_name
+                )
+
+                print(
+                    f"\nUsuario registrado: {user.display_name}"
+                )
+
+                print(f"UUID: {user.id}")
+
+            except (
+                ValueError,
+                RuntimeError,
+                OSError,
+                sqlite3.Error,
+            ) as error:
+
+                print(
+                    f"\nNo se pudo completar el registro: "
+                    f"{error}"
+                )
+
+            continue
+
+        if message == "/switch":
+
+            try:
+
+                selected_user = select_user(
+                    user_repository
+                )
+
+                selected_assistant = build_assistant(
+                    selected_user,
+                    memory_manager,
+                    provider,
+                    embeddings,
+                )
+
+            except (
+                ValueError,
+                RuntimeError,
+                OSError,
+                sqlite3.Error,
+            ) as error:
+
+                print(
+                    f"\nNo se pudo abrir la memoria: {error}"
+                )
+
+                continue
+
+            active_user = selected_user
+            celeste = selected_assistant
+
+            show_active_user(
+                active_user,
+                celeste,
             )
 
             continue
 
+        if message.startswith("/"):
+
+            print("Comando desconocido.")
+            continue
+
         start = perf_counter()
 
-        response = await celeste.respond(message)
+        try:
+
+            response = await celeste.respond(message)
+
+        except Exception as error:
+
+            logger.exception(
+                "Assistant response failed | User=%s",
+                active_user.id,
+            )
+
+            print(f"\nError: {error}")
+            continue
 
         elapsed = perf_counter() - start
 
@@ -124,4 +355,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+
+    try:
+        asyncio.run(main())
+
+    except (KeyboardInterrupt, EOFError):
+        print("\nCeleste finalizada.")

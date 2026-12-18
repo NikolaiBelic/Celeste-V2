@@ -1,5 +1,5 @@
 
-from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.diversity import diversify_results
 
 
@@ -7,7 +7,7 @@ class MemoryRetriever:
 
     def __init__(
         self,
-        search: SemanticSearch,
+        search: VectorSearch,
         candidate_limit: int = 50,
         question_factor: float = 0.7,
     ) -> None:
@@ -135,7 +135,14 @@ class MemoryRetriever:
 
         ranked = []
 
+        user_id = self.search.database.user_id
+
         for result in results:
+
+            if result.get("users_id") != user_id:
+                raise ValueError(
+                    "Memory does not belong to this user"
+                )
 
             content = result["content"].strip()
 

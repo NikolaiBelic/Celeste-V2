@@ -1,18 +1,23 @@
 import pytest
 
+from uuid import uuid4
+
 from celeste.core.assistant import Celeste
 from celeste.providers.fake import FakeLLMProvider
-from celeste.storage.database import Database
-from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.database import MemoryDatabase
+from celeste.memory.episodic.repository import EpisodicRepository
 from unittest.mock import AsyncMock, Mock
 
 
 @pytest.fixture
 def repository(tmp_path):
-    database = Database(tmp_path / "test.db")
-    database.initialize()
+    database = MemoryDatabase(
+        tmp_path / "test.db",
+        str(uuid4()),
+    )
+    database.create()
 
-    return ConversationRepository(database)
+    return EpisodicRepository(database)
 
 
 @pytest.mark.asyncio
@@ -55,9 +60,7 @@ async def test_celeste_persists_messages(repository):
 
     await celeste.respond("Hola, Celeste.")
 
-    messages = repository.get_messages(
-        celeste.conversation_id
-    )
+    messages = repository.get_messages()
 
     assert len(messages) == 2
     assert messages[0]["role"] == "user"
@@ -73,22 +76,24 @@ async def test_celeste_resumes_existing_conversation(repository):
 
     await celeste.respond("Me llamo Nico.")
 
-    conversation_id = celeste.conversation_id
+    user_id = celeste.user_id
 
-    reopened_database = Database(repository.database.path)
-    reopened_repository = ConversationRepository(reopened_database)
+    reopened_database = MemoryDatabase(
+        repository.database.path,
+        user_id,
+    )
+    reopened_repository = EpisodicRepository(reopened_database)
 
     new_provider = FakeLLMProvider(response="Te llamas Nico.")
 
     new_celeste = Celeste(
         new_provider,
         reopened_repository,
-        conversation_id=conversation_id,
     )
 
     await new_celeste.respond("¿Cómo me llamo?")
 
-    assert new_celeste.conversation_id == conversation_id
+    assert new_celeste.user_id == user_id
 
     assert new_provider.last_messages == [
         {"role": "user", "content": "Me llamo Nico."},
@@ -118,9 +123,7 @@ async def test_celeste_respects_context_limit(repository):
         {"role": "user", "content": "Mensaje nuevo"},
     ]
 
-    messages = repository.get_messages(
-        celeste.conversation_id
-    )
+    messages = repository.get_messages()
 
     assert len(messages) == 12
 
@@ -128,19 +131,20 @@ async def test_celeste_respects_context_limit(repository):
 async def test_celeste_uses_recalled_memories(repository):
     provider = FakeLLMProvider(response="Tu perro se llama Kenya.")
 
-    previous_conversation = repository.create()
-
     message_id = repository.add_message(
-        previous_conversation,
         "user",
         "Mi perro se llama Kenya.",
     )
 
-    memory = Mock()
+    repository.add_message(
+        "assistant", "Entendido."
+    )
+
+    memory = Mock(database=repository.database)
     memory.recall = AsyncMock(return_value=[
         {
             "message_id": message_id,
-            "conversation_id": previous_conversation,
+            "users_id": repository.database.user_id,
             "role": "user",
             "content": "Mi perro se llama Kenya.",
             "created_at": "2026-12-12T10:00:00+00:00",
@@ -152,6 +156,7 @@ async def test_celeste_uses_recalled_memories(repository):
         provider,
         repository,
         memory=memory,
+        context_limit=1,
     )
 
     response = await celeste.respond(
@@ -177,13 +182,9 @@ async def test_celeste_uses_recalled_memories(repository):
         "content": "¿Cómo se llama mi mascota?",
     }
 
-    assert celeste.conversation_id != previous_conversation
+    messages = repository.get_messages()
 
-    messages = repository.get_messages(
-        celeste.conversation_id
-    )
-
-    assert len(messages) == 2
+    assert len(messages) == 4
 
 
 @pytest.mark.asyncio
@@ -192,19 +193,16 @@ async def test_celeste_does_not_duplicate_recent_memories(
 ):
     provider = FakeLLMProvider(response="Respuesta")
 
-    conversation_id = repository.create()
-
     message_id = repository.add_message(
-        conversation_id,
         "user",
         "Me llamo Nico.",
     )
 
-    memory = Mock()
+    memory = Mock(database=repository.database)
     memory.recall = AsyncMock(return_value=[
         {
             "message_id": message_id,
-            "conversation_id": conversation_id,
+            "users_id": repository.database.user_id,
             "role": "user",
             "content": "Me llamo Nico.",
             "created_at": "2026-12-12T10:00:00+00:00",
@@ -215,7 +213,6 @@ async def test_celeste_does_not_duplicate_recent_memories(
     celeste = Celeste(
         provider,
         repository,
-        conversation_id=conversation_id,
         memory=memory,
     )
 
@@ -231,7 +228,7 @@ async def test_celeste_does_not_duplicate_recent_memories(
 async def test_celeste_handles_empty_memory_results(repository):
     provider = FakeLLMProvider(response="Hola.")
 
-    memory = Mock()
+    memory = Mock(database=repository.database)
     memory.recall = AsyncMock(return_value=[])
 
     celeste = Celeste(
@@ -252,7 +249,7 @@ async def test_celeste_handles_empty_memory_results(repository):
 async def test_celeste_indexes_new_message(repository):
     provider = FakeLLMProvider(response="Encantada, Nico.")
 
-    indexer = Mock()
+    indexer = Mock(repository=Mock(database=repository.database))
     indexer.index = AsyncMock()
 
     celeste = Celeste(
@@ -263,9 +260,7 @@ async def test_celeste_indexes_new_message(repository):
 
     await celeste.respond("Me llamo Nico.")
 
-    messages = repository.get_messages(
-        celeste.conversation_id
-    )
+    messages = repository.get_messages()
 
     assert len(messages) == 2
 
@@ -279,7 +274,7 @@ async def test_celeste_indexes_new_message(repository):
 async def test_celeste_survives_indexing_failure(repository):
     provider = FakeLLMProvider(response="Encantada, Nico.")
 
-    indexer = Mock()
+    indexer = Mock(repository=Mock(database=repository.database))
     indexer.index = AsyncMock(
         side_effect=RuntimeError("Indexing failed")
     )
@@ -294,9 +289,7 @@ async def test_celeste_survives_indexing_failure(repository):
 
     assert response == "Encantada, Nico."
 
-    messages = repository.get_messages(
-        celeste.conversation_id
-    )
+    messages = repository.get_messages()
 
     assert len(messages) == 2
     assert messages[0]["content"] == "Me llamo Nico."
@@ -307,7 +300,7 @@ async def test_celeste_survives_indexing_failure(repository):
 async def test_celeste_survives_recall_failure(repository):
     provider = FakeLLMProvider(response="Hola, Nico.")
 
-    memory = Mock()
+    memory = Mock(database=repository.database)
     memory.recall = AsyncMock(
         side_effect=RuntimeError("Memory recall failed")
     )
@@ -326,8 +319,195 @@ async def test_celeste_survives_recall_failure(repository):
         {"role": "user", "content": "Hola"}
     ]
 
-    messages = repository.get_messages(
-        celeste.conversation_id
-    )
+    messages = repository.get_messages()
 
     assert len(messages) == 2
+
+@pytest.mark.asyncio
+async def test_celeste_isolates_user_histories(
+    repository,
+    tmp_path,
+):
+
+    pablo_database = MemoryDatabase(
+        tmp_path / "pablo.db",
+        str(uuid4()),
+    )
+
+    pablo_database.create()
+
+    pablo_repository = EpisodicRepository(
+        pablo_database
+    )
+
+    provider = FakeLLMProvider(
+        response="Entendido."
+    )
+
+    nico = Celeste(provider, repository)
+    pablo = Celeste(provider, pablo_repository)
+
+    await nico.respond(
+        "Mi perra se llama Kenya."
+    )
+
+    await pablo.respond(
+        "Estoy estudiando medicina."
+    )
+
+    assert provider.last_messages == [
+        {
+            "role": "user",
+            "content": "Estoy estudiando medicina.",
+        },
+    ]
+
+    await nico.respond("¿Cómo se llama mi perra?")
+
+    assert provider.last_messages == [
+        {
+            "role": "user",
+            "content": "Mi perra se llama Kenya.",
+        },
+        {
+            "role": "assistant",
+            "content": "Entendido.",
+        },
+        {
+            "role": "user",
+            "content": "¿Cómo se llama mi perra?",
+        },
+    ]
+
+    assert nico.user_id != pablo.user_id
+
+    assert len(repository.get_messages()) == 4
+    assert len(pablo_repository.get_messages()) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "component",
+    ["recall", "indexer"],
+)
+async def test_celeste_rejects_foreign_components(
+    repository,
+    tmp_path,
+    component,
+):
+
+    foreign_database = MemoryDatabase(
+        tmp_path / "foreign.db",
+        str(uuid4()),
+    )
+
+    provider = Mock()
+    provider.chat = AsyncMock()
+
+    kwargs = {}
+
+    if component == "recall":
+
+        kwargs["memory"] = Mock(
+            database=foreign_database
+        )
+
+    else:
+
+        kwargs["indexer"] = Mock(
+            repository=Mock(
+                database=foreign_database
+            )
+        )
+
+    celeste = Celeste(
+        provider,
+        repository,
+        **kwargs,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="same memory database",
+    ):
+        await celeste.respond("Hola")
+
+    provider.chat.assert_not_called()
+
+    assert repository.get_messages() == []
+
+
+@pytest.mark.asyncio
+async def test_celeste_never_sends_foreign_memory_to_llm(
+    repository,
+):
+
+    provider = Mock()
+    provider.chat = AsyncMock()
+
+    message_id = repository.add_message(
+        "user",
+        "Recuerdo de Nico",
+    )
+
+    memory = Mock(database=repository.database)
+
+    memory.recall = AsyncMock(return_value=[
+        {
+            "message_id": message_id,
+            "users_id": str(uuid4()),
+            "role": "user",
+            "content": "Información privada de Pablo",
+            "created_at": "2026-12-18T10:00:00+00:00",
+            "score": 0.9,
+        },
+    ])
+
+    celeste = Celeste(
+        provider,
+        repository,
+        memory=memory,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        await celeste.respond("Hola")
+
+    provider.chat.assert_not_called()
+
+    assert len(repository.get_messages()) == 1
+
+
+@pytest.mark.asyncio
+async def test_celeste_does_not_hide_recall_validation_errors(
+    repository,
+):
+
+    provider = Mock()
+    provider.chat = AsyncMock()
+
+    memory = Mock(database=repository.database)
+
+    memory.recall = AsyncMock(
+        side_effect=ValueError(
+            "Memory does not belong to this user"
+        )
+    )
+
+    celeste = Celeste(
+        provider,
+        repository,
+        memory=memory,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        await celeste.respond("Hola")
+
+    provider.chat.assert_not_called()
+
+    assert repository.get_messages() == []

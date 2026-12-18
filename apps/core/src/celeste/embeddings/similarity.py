@@ -1,9 +1,34 @@
-from math import sqrt
+import numpy as np
+
+from math import sqrt, sumprod
+from collections.abc import Sequence
+
+def vector_norm(
+    vector: Sequence[float],
+) -> float:
+
+    if not vector:
+        raise ValueError(
+            "Embeddings cannot be empty"
+        )
+
+    norm = sqrt(
+        sumprod(vector, vector)
+    )
+
+    if norm == 0:
+        raise ValueError(
+            "Embedding norm cannot be zero"
+        )
+
+    return norm
 
 
 def cosine_similarity(
-    a: list[float],
-    b: list[float],
+    a: Sequence[float],
+    b: Sequence[float],
+    *,
+    norm_a: float | None = None,
 ) -> float:
 
     if len(a) != len(b):
@@ -16,14 +41,58 @@ def cosine_similarity(
             "Embeddings cannot be empty"
         )
 
-    dot = sum(x * y for x, y in zip(a, b))
+    if norm_a is None:
 
-    norm_a = sqrt(sum(x * x for x in a))
-    norm_b = sqrt(sum(y * y for y in b))
+        norm_a = vector_norm(a)
 
-    if norm_a == 0 or norm_b == 0:
+    elif norm_a <= 0:
+
         raise ValueError(
             "Embedding norm cannot be zero"
         )
 
+    norm_b = vector_norm(b)
+
+    dot = sumprod(a, b)
+
     return dot / (norm_a * norm_b)
+
+def cosine_similarity_batch(
+    query: np.ndarray,
+    vectors: np.ndarray,
+    *,
+    query_norm: float,
+) -> np.ndarray:
+
+    if query.ndim != 1 or vectors.ndim != 2:
+        raise ValueError("Invalid embedding shape")
+
+    if query.size == 0:
+        raise ValueError("Embeddings cannot be empty")
+
+    if query.size != vectors.shape[1]:
+        raise ValueError(
+            "Embeddings must have the same dimensions"
+        )
+
+    if query_norm <= 0:
+        raise ValueError(
+            "Embedding norm cannot be zero"
+        )
+
+    norms = np.sqrt(
+        np.einsum("ij,ij->i", vectors, vectors)
+    )
+
+    if np.any(norms == 0):
+        raise ValueError(
+            "Embedding norm cannot be zero"
+        )
+
+    dots = np.einsum(
+        "ij,j->i",
+        vectors,
+        query,
+    )
+
+    return dots / (norms * query_norm)

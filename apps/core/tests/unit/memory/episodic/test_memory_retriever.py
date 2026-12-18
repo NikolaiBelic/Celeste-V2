@@ -3,14 +3,25 @@ import pytest
 
 from unittest.mock import Mock
 
-from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.retriever import MemoryRetriever
+
+
+USER_ID = "00000000-0000-4000-8000-000000000001"
+
+
+def make_search():
+
+    search = Mock(spec=VectorSearch)
+    search.database = Mock(user_id=USER_ID)
+    return search
 
 
 def make_result(message_id, content):
 
     return {
         "message_id": message_id,
+        "users_id": USER_ID,
         "role": "user",
         "content": content,
         "score": 0.8,
@@ -19,7 +30,7 @@ def make_result(message_id, content):
 
 @pytest.fixture
 def search():
-    return Mock(spec=SemanticSearch)
+    return make_search()
 
 
 @pytest.fixture
@@ -257,3 +268,88 @@ def test_candidate_limit_respects_requested_limit(search):
     )
 
     assert search.search.call_args.kwargs["limit"] == 5
+
+def test_rejects_foreign_global_result(
+    search,
+    retriever,
+):
+
+    result = make_result(
+        1,
+        "Recuerdo de Pablo",
+    )
+
+    result["users_id"] = (
+        "00000000-0000-4000-8000-000000000002"
+    )
+
+    search.search.return_value = [result]
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        retriever.retrieve(
+            [1.0, 0.0],
+            model="test-model",
+        )
+
+
+def test_rejects_foreign_temporal_result(
+    search,
+    retriever,
+):
+
+    valid = make_result(
+        1,
+        "Recuerdo de Nico",
+    )
+
+    foreign = make_result(
+        2,
+        "Recuerdo de Pablo",
+    )
+
+    foreign["users_id"] = (
+        "00000000-0000-4000-8000-000000000002"
+    )
+
+    search.search.side_effect = [
+        [valid],
+        [foreign],
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        retriever.retrieve(
+            [1.0, 0.0],
+            model="test-model",
+            date_from="2026-06-01",
+            date_to="2026-07-01",
+        )
+
+
+def test_rejects_results_without_owner(
+    search,
+    retriever,
+):
+
+    result = make_result(
+        1,
+        "Recuerdo sin propietario",
+    )
+
+    del result["users_id"]
+
+    search.search.return_value = [result]
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        retriever.retrieve(
+            [1.0, 0.0],
+            model="test-model",
+        )

@@ -3,11 +3,13 @@ import pytest
 from celeste.memory.episodic.context_selector import ContextSelector
 
 
+USER_ID = "00000000-0000-4000-8000-000000000001"
+
+
 def make_message(message_id, role="user"):
 
     return {
         "id": message_id,
-        "conversation_id": 1,
         "role": role,
         "content": f"Mensaje {message_id}",
         "created_at": "2026-12-14",
@@ -20,7 +22,7 @@ def make_memory(message_id, context_ids):
 
     return {
         "message_id": message_id,
-        "conversation_id": message["conversation_id"],
+        "users_id": USER_ID,
         "role": message["role"],
         "content": message["content"],
         "created_at": message["created_at"],
@@ -202,7 +204,7 @@ def test_preserves_metadata():
     context = results[0]
 
     assert context["role"] == "assistant"
-    assert context["conversation_id"] == 1
+    assert context["users_id"] == USER_ID
     assert context["created_at"] == "2026-12-14"
     assert context["content"] == "Mensaje 2"
 
@@ -212,3 +214,59 @@ def test_invalid_context_limit():
     with pytest.raises(ValueError):
 
         ContextSelector(context_limit=-1)
+
+def test_preserves_owner_in_all_selected_messages():
+
+    selector = ContextSelector()
+
+    results = selector.select([
+        make_memory(3, [1, 2, 3, 4, 5]),
+    ])
+
+    assert len(results) == 5
+
+    assert all(
+        result["users_id"] == USER_ID
+        for result in results
+    )
+
+    assert all(
+        "conversation_id" not in result
+        for result in results
+    )
+
+
+def test_rejects_memories_from_different_users():
+
+    selector = ContextSelector()
+
+    nico_memory = make_memory(3, [2, 3, 4])
+    pablo_memory = make_memory(3, [2, 3, 4])
+
+    pablo_memory["users_id"] = (
+        "00000000-0000-4000-8000-000000000002"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Cannot select context from different users",
+    ):
+        selector.select([
+            nico_memory,
+            pablo_memory,
+        ])
+
+
+def test_rejects_missing_memory_owner():
+
+    selector = ContextSelector()
+
+    memory = make_memory(3, [2, 3, 4])
+
+    del memory["users_id"]
+
+    with pytest.raises(
+        ValueError,
+        match="Memory owner is required",
+    ):
+        selector.select([memory])

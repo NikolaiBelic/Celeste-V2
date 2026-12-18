@@ -1,11 +1,11 @@
-from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.episodic.repository import EpisodicRepository
 
 
 class ContextExpander:
 
     def __init__(
         self,
-        repository: ConversationRepository,
+        repository: EpisodicRepository,
         before: int = 2,
         after: int = 2,
     ) -> None:
@@ -23,6 +23,18 @@ class ContextExpander:
         self,
         memories: list[dict],
     ) -> list[dict]:
+
+        if not memories:
+            return []
+
+        user_id = self.repository.database.user_id
+
+        for memory in memories:
+
+            if memory.get("users_id") != user_id:
+                raise ValueError(
+                    "Memory does not belong to this user"
+                )
 
         expanded = []
 

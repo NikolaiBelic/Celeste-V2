@@ -1,8 +1,7 @@
-
 import logging
 
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
-from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.hybrid_search import HybridSearch
 from celeste.memory.retrieval.planner import QueryPlanner
 from celeste.memory.episodic.retriever import MemoryRetriever
@@ -18,7 +17,7 @@ class MemoryRecall:
     def __init__(
         self,
         embeddings: OllamaEmbeddingProvider,
-        search: SemanticSearch,
+        search: VectorSearch,
         hybrid_search: HybridSearch | None = None,
         planner: QueryPlanner | None = None,
         retriever: MemoryRetriever | None = None,
@@ -28,11 +27,60 @@ class MemoryRecall:
 
         self.embeddings = embeddings
         self.search = search
+        self.database = search.database
+
         self.hybrid_search = hybrid_search
         self.planner = planner
         self.retriever = retriever
         self.context_expander = context_expander
         self.context_selector = context_selector
+
+    def _validate_components(self) -> None:
+
+        databases = [self.search.database]
+
+        if self.hybrid_search is not None:
+
+            databases.append(
+                self.hybrid_search.database
+            )
+
+        if self.retriever is not None:
+
+            databases.append(
+                self.retriever.search.database
+            )
+
+        if self.context_expander is not None:
+
+            databases.append(
+                self.context_expander.repository.database
+            )
+
+        for database in databases:
+
+            if (
+                database.user_id != self.database.user_id
+                or database.path != self.database.path
+            ):
+                raise ValueError(
+                    "Recall components must use "
+                    "the same memory database"
+                )
+
+    def _validate_results(
+        self,
+        results: list[dict],
+    ) -> None:
+
+        user_id = self.database.user_id
+
+        for result in results:
+
+            if result.get("users_id") != user_id:
+                raise ValueError(
+                    "Memory does not belong to this user"
+                )
 
     async def recall(
         self,
@@ -42,6 +90,8 @@ class MemoryRecall:
 
         if not query.strip():
             return []
+
+        self._validate_components()
 
         date_from = None
         date_to = None
@@ -82,6 +132,8 @@ class MemoryRecall:
                 limit=limit,
             )
 
+        self._validate_results(results)
+
         if (
             results
             and self.context_expander is not None
@@ -94,9 +146,18 @@ class MemoryRecall:
                     results
                 )
 
-                results = self.context_selector.select(
+                self._validate_results(expanded)
+
+                selected = self.context_selector.select(
                     expanded
                 )
+
+                self._validate_results(selected)
+
+                results = selected
+
+            except ValueError:
+                raise
 
             except Exception:
 

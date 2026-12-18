@@ -1,4 +1,3 @@
-
 class ContextSelector:
 
     def __init__(
@@ -18,6 +17,24 @@ class ContextSelector:
         memories: list[dict],
     ) -> list[dict]:
 
+        if not memories:
+            return []
+
+        user_id = memories[0].get("users_id")
+
+        if not user_id:
+            raise ValueError(
+                "Memory owner is required"
+            )
+
+        if any(
+            memory.get("users_id") != user_id
+            for memory in memories
+        ):
+            raise ValueError(
+                "Cannot select context from different users"
+            )
+
         selected = {}
         candidates = {}
 
@@ -28,7 +45,7 @@ class ContextSelector:
 
             selected[message_id] = {
                 "message_id": message_id,
-                "conversation_id": memory["conversation_id"],
+                "users_id": user_id,
                 "role": memory["role"],
                 "content": memory["content"],
                 "created_at": memory["created_at"],
@@ -76,7 +93,7 @@ class ContextSelector:
                     "priority": priority,
                     "message": {
                         "message_id": message_id,
-                        "conversation_id": message["conversation_id"],
+                        "users_id": user_id,
                         "role": message["role"],
                         "content": message["content"],
                         "created_at": message["created_at"],

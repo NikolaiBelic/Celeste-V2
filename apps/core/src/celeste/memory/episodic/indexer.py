@@ -9,12 +9,12 @@ class MemoryIndexer:
         embeddings: OllamaEmbeddingProvider,
         repository: EmbeddingRepository,
     ) -> None:
+
         self.embeddings = embeddings
         self.repository = repository
 
     async def index(
         self,
-        users_id: int,
         message_id: int,
         content: str,
     ) -> None:
@@ -23,7 +23,6 @@ class MemoryIndexer:
             return
 
         existing = self.repository.get(
-            users_id,
             message_id,
             self.embeddings.model,
         )
@@ -31,7 +30,9 @@ class MemoryIndexer:
         if existing is not None:
             return
 
-        vectors = await self.embeddings.embed([content])
+        vectors = await self.embeddings.embed(
+            [content]
+        )
 
         if len(vectors) != 1:
             raise RuntimeError(
@@ -39,7 +40,6 @@ class MemoryIndexer:
             )
 
         self.repository.save(
-            users_id,
             message_id,
             self.embeddings.model,
             vectors[0],

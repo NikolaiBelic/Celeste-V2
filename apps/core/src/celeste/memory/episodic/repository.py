@@ -1,19 +1,21 @@
-
 from contextlib import closing
 from datetime import datetime, timezone
 from typing import Literal
 
-from celeste.storage.database import Database
+from celeste.memory.database import MemoryDatabase
 
 
 class EpisodicRepository:
 
-    def __init__(self, database: Database) -> None:
+    def __init__(
+        self,
+        database: MemoryDatabase,
+    ) -> None:
+
         self.database = database
 
     def add_message(
         self,
-        users_id: int,
         role: Literal["user", "assistant"],
         content: str,
     ) -> int:
@@ -22,18 +24,18 @@ class EpisodicRepository:
 
         with closing(self.database.connect()) as connection:
 
-            cursor = connection.execute(
-                """
+            cursor = connection.execute("""
                 INSERT INTO episodic_messages (
-                    users_id,
                     role,
                     content,
                     created_at
                 )
-                VALUES (?, ?, ?, ?)
-                """,
-                (users_id, role, content, created_at),
-            )
+                VALUES (?, ?, ?)
+            """, (
+                role,
+                content,
+                created_at,
+            ))
 
             connection.commit()
 
@@ -41,59 +43,47 @@ class EpisodicRepository:
 
     def get_message(
         self,
-        users_id: int,
         message_id: int,
     ) -> dict | None:
 
         with closing(self.database.connect()) as connection:
 
-            row = connection.execute(
-                """
+            row = connection.execute("""
                 SELECT
                     id,
-                    users_id,
                     role,
                     content,
                     created_at
                 FROM episodic_messages
-                WHERE users_id = ?
-                  AND id = ?
-                """,
-                (users_id, message_id),
-            ).fetchone()
+                WHERE id = ?
+            """, (message_id,)).fetchone()
 
         if row is None:
             return None
 
         return dict(row)
 
-    def get_messages(
-        self,
-        users_id: int,
-    ) -> list[dict]:
+    def get_messages(self) -> list[dict]:
 
         with closing(self.database.connect()) as connection:
 
-            rows = connection.execute(
-                """
+            rows = connection.execute("""
                 SELECT
                     id,
-                    users_id,
                     role,
                     content,
                     created_at
                 FROM episodic_messages
-                WHERE users_id = ?
                 ORDER BY id ASC
-                """,
-                (users_id,),
-            ).fetchall()
+            """).fetchall()
 
-        return [dict(row) for row in rows]
+        return [
+            dict(row)
+            for row in rows
+        ]
 
     def get_recent_messages(
         self,
-        users_id: int,
         limit: int = 20,
     ) -> list[dict]:
 
@@ -107,21 +97,16 @@ class EpisodicRepository:
 
         with closing(self.database.connect()) as connection:
 
-            rows = connection.execute(
-                """
+            rows = connection.execute("""
                 SELECT
                     id,
-                    users_id,
                     role,
                     content,
                     created_at
                 FROM episodic_messages
-                WHERE users_id = ?
                 ORDER BY id DESC
                 LIMIT ?
-                """,
-                (users_id, limit),
-            ).fetchall()
+            """, (limit,)).fetchall()
 
         return [
             dict(row)
@@ -130,7 +115,6 @@ class EpisodicRepository:
 
     def get_message_context(
         self,
-        users_id: int,
         message_id: int,
         before: int = 2,
         after: int = 2,
@@ -143,65 +127,50 @@ class EpisodicRepository:
 
         with closing(self.database.connect()) as connection:
 
-            target = connection.execute(
-                """
+            connection.execute("BEGIN")
+
+            target = connection.execute("""
                 SELECT
                     id,
-                    users_id,
                     role,
                     content,
                     created_at
                 FROM episodic_messages
-                WHERE users_id = ?
-                  AND id = ?
-                """,
-                (users_id, message_id),
-            ).fetchone()
+                WHERE id = ?
+            """, (message_id,)).fetchone()
 
             if target is None:
                 return []
 
-            previous = connection.execute(
-                """
+            previous = connection.execute("""
                 SELECT
                     id,
-                    users_id,
                     role,
                     content,
                     created_at
                 FROM episodic_messages
-                WHERE users_id = ?
-                  AND id < ?
+                WHERE id < ?
                 ORDER BY id DESC
                 LIMIT ?
-                """,
-                (
-                    users_id,
-                    message_id,
-                    before,
-                ),
-            ).fetchall()
+            """, (
+                message_id,
+                before,
+            )).fetchall()
 
-            following = connection.execute(
-                """
+            following = connection.execute("""
                 SELECT
                     id,
-                    users_id,
                     role,
                     content,
                     created_at
                 FROM episodic_messages
-                WHERE users_id = ?
-                  AND id > ?
+                WHERE id > ?
                 ORDER BY id ASC
                 LIMIT ?
-                """,
-                (
-                    users_id,
-                    message_id,
-                    after,
-                ),
-            ).fetchall()
+            """, (
+                message_id,
+                after,
+            )).fetchall()
 
         return [
             dict(row)

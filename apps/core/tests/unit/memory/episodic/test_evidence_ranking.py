@@ -3,15 +3,25 @@ from unittest.mock import Mock
 
 import pytest
 
-from celeste.memory.episodic.vector_search import SemanticSearch
+from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.retriever import MemoryRetriever
+
+
+USER_ID = "00000000-0000-4000-8000-000000000001"
+
+
+def make_search():
+
+    search = Mock(spec=VectorSearch)
+    search.database = Mock(user_id=USER_ID)
+    return search
 
 
 def make_result(message_id, content, score):
 
     return {
         "message_id": message_id,
-        "conversation_id": 1,
+        "users_id": USER_ID,
         "role": "user",
         "content": content,
         "created_at": "2026-12-15T10:00:00",
@@ -22,7 +32,7 @@ def make_result(message_id, content, score):
 @pytest.fixture
 def retriever():
 
-    search = Mock(spec=SemanticSearch)
+    search = make_search()
 
     return MemoryRetriever(search)
 
@@ -76,7 +86,7 @@ def test_question_is_not_removed(retriever):
 def test_penalty_can_be_disabled():
 
     retriever = MemoryRetriever(
-        Mock(spec=SemanticSearch),
+        make_search(),
         question_factor=1.0,
     )
 
@@ -90,7 +100,7 @@ def test_penalty_can_be_disabled():
 def test_custom_question_factor():
 
     retriever = MemoryRetriever(
-        Mock(spec=SemanticSearch),
+        make_search(),
         question_factor=0.5,
     )
 
@@ -107,7 +117,7 @@ def test_invalid_question_factor(factor):
     with pytest.raises(ValueError):
 
         MemoryRetriever(
-            Mock(spec=SemanticSearch),
+            make_search(),
             question_factor=factor,
         )
 

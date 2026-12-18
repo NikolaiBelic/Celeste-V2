@@ -1,114 +1,116 @@
-
 import sqlite3
 
 import pytest
 
+from uuid import uuid4
 from datetime import datetime, timedelta
 
-from celeste.storage.database import Database
-from celeste.users import UserRepository
+from celeste.memory.database import MemoryDatabase
 from celeste.memory.episodic.repository import EpisodicRepository
 
 
 @pytest.fixture
-def database(tmp_path):
-    db = Database(tmp_path / "episodic_test.db")
-    db.initialize()
-    return db
+def repositories(tmp_path):
+
+    nico_id = str(uuid4())
+    pablo_id = str(uuid4())
+
+    nico_database = MemoryDatabase(
+        tmp_path / f"{nico_id}.db",
+        nico_id,
+    )
+
+    pablo_database = MemoryDatabase(
+        tmp_path / f"{pablo_id}.db",
+        pablo_id,
+    )
+
+    nico_database.create()
+    pablo_database.create()
+
+    return (
+        EpisodicRepository(nico_database),
+        EpisodicRepository(pablo_database),
+    )
 
 
 @pytest.fixture
-def repository(database):
-    return EpisodicRepository(database)
+def repository(repositories):
+
+    return repositories[0]
 
 
 @pytest.fixture
-def users(database):
-    repository = UserRepository(database)
+def history(repositories):
 
-    nico = repository.create("Nico", is_admin=True)
-    pablo = repository.create("Pablo")
+    nico, pablo = repositories
 
-    return nico, pablo
-
-
-@pytest.fixture
-def history(repository, users):
-    nico, pablo = users
-
-    m1 = repository.add_message(
-        nico.id, "user", "Mi perra se llama Kenya."
+    m1 = nico.add_message(
+        "user",
+        "Mi perra se llama Kenya.",
     )
 
-    m2 = repository.add_message(
-        pablo.id, "user", "Estoy estudiando medicina."
+    m2 = pablo.add_message(
+        "user",
+        "Estoy estudiando medicina.",
     )
 
-    m3 = repository.add_message(
-        nico.id, "assistant", "Cuantos anos tiene?"
+    m3 = nico.add_message(
+        "assistant",
+        "Cuantos anos tiene?",
     )
 
-    m4 = repository.add_message(
-        pablo.id, "assistant", "En que curso estas?"
+    m4 = pablo.add_message(
+        "assistant",
+        "En que curso estas?",
     )
 
-    m5 = repository.add_message(
-        nico.id, "user", "Tiene seis anos."
+    m5 = nico.add_message(
+        "user",
+        "Tiene seis anos.",
     )
 
     return m1, m2, m3, m4, m5
 
 
-def test_add_user_message(repository, users):
-    nico, _ = users
+def test_add_user_message(repository):
 
     message_id = repository.add_message(
-        nico.id,
         "user",
         "Hola Celeste.",
     )
 
     assert message_id > 0
 
-    message = repository.get_message(
-        nico.id,
-        message_id,
-    )
+    message = repository.get_message(message_id)
 
     assert message["id"] == message_id
-    assert message["users_id"] == nico.id
     assert message["role"] == "user"
     assert message["content"] == "Hola Celeste."
+    assert "users_id" not in message
 
 
-def test_add_assistant_message(repository, users):
-    nico, _ = users
+def test_add_assistant_message(repository):
 
     message_id = repository.add_message(
-        nico.id,
         "assistant",
         "Hola Nico.",
     )
 
-    message = repository.get_message(
-        nico.id,
-        message_id,
-    )
+    message = repository.get_message(message_id)
 
     assert message["role"] == "assistant"
-    assert message["users_id"] == nico.id
+    assert message["content"] == "Hola Nico."
 
 
-def test_message_timestamp_is_utc(repository, users):
-    nico, _ = users
+def test_message_timestamp_is_utc(repository):
 
     message_id = repository.add_message(
-        nico.id, "user", "Hola."
+        "user",
+        "Hola.",
     )
 
-    message = repository.get_message(
-        nico.id, message_id
-    )
+    message = repository.get_message(message_id)
 
     timestamp = datetime.fromisoformat(
         message["created_at"]
@@ -117,49 +119,34 @@ def test_message_timestamp_is_utc(repository, users):
     assert timestamp.utcoffset() == timedelta(0)
 
 
-def test_message_requires_existing_user(repository):
-    with pytest.raises(sqlite3.IntegrityError):
-        repository.add_message(
-            999,
-            "user",
-            "Unknown user.",
-        )
-
-
-def test_invalid_message_role(repository, users):
-    nico, _ = users
+def test_invalid_message_role(repository):
 
     with pytest.raises(sqlite3.IntegrityError):
+
         repository.add_message(
-            nico.id,
             "system",
             "Invalid role.",
         )
 
 
-def test_empty_history(repository, users):
-    nico, _ = users
+def test_empty_history(repository):
 
-    assert repository.get_messages(nico.id) == []
+    assert repository.get_messages() == []
 
 
-def test_unknown_message(repository, users):
-    nico, _ = users
+def test_unknown_message(repository):
 
-    assert repository.get_message(
-        nico.id, 999
-    ) is None
+    assert repository.get_message(999) is None
 
 
 def test_history_preserves_message_order(
     repository,
-    users,
     history,
 ):
-    nico, _ = users
+
     m1, _, m3, _, m5 = history
 
-    messages = repository.get_messages(nico.id)
+    messages = repository.get_messages()
 
     assert [m["id"] for m in messages] == [
         m1,
@@ -169,57 +156,72 @@ def test_history_preserves_message_order(
 
 
 def test_histories_are_isolated(
-    repository,
-    users,
+    repositories,
     history,
 ):
-    nico, pablo = users
 
-    nico_messages = repository.get_messages(nico.id)
-    pablo_messages = repository.get_messages(pablo.id)
+    nico, pablo = repositories
 
-    assert len(nico_messages) == 3
-    assert len(pablo_messages) == 2
+    assert [
+        m["content"]
+        for m in nico.get_messages()
+    ] == [
+        "Mi perra se llama Kenya.",
+        "Cuantos anos tiene?",
+        "Tiene seis anos.",
+    ]
 
-    assert all(
-        m["users_id"] == nico.id
-        for m in nico_messages
-    )
-
-    assert all(
-        m["users_id"] == pablo.id
-        for m in pablo_messages
-    )
+    assert [
+        m["content"]
+        for m in pablo.get_messages()
+    ] == [
+        "Estoy estudiando medicina.",
+        "En que curso estas?",
+    ]
 
 
-def test_cannot_retrieve_cross_user_message(
-    repository,
-    users,
+def test_message_ids_are_local_to_memory(
+    repositories,
     history,
 ):
-    nico, pablo = users
+
+    nico, pablo = repositories
+
     m1, m2, _, _, _ = history
 
-    assert repository.get_message(
-        pablo.id, m1
-    ) is None
+    assert m1 == m2
 
-    assert repository.get_message(
-        nico.id, m2
-    ) is None
+    assert nico.get_message(m1)["content"] == (
+        "Mi perra se llama Kenya."
+    )
+
+    assert pablo.get_message(m2)["content"] == (
+        "Estoy estudiando medicina."
+    )
+
+
+def test_cannot_retrieve_message_from_other_memory(
+    repositories,
+    history,
+):
+
+    nico, pablo = repositories
+
+    _, _, _, _, m5 = history
+
+    assert nico.get_message(m5) is not None
+    assert pablo.get_message(m5) is None
 
 
 def test_recent_messages_preserve_order(
     repository,
-    users,
     history,
 ):
-    nico, _ = users
+
     _, _, m3, _, m5 = history
 
     messages = repository.get_recent_messages(
-        nico.id,
-        limit=2,
+        limit=2
     )
 
     assert [m["id"] for m in messages] == [
@@ -229,83 +231,85 @@ def test_recent_messages_preserve_order(
 
 
 def test_recent_messages_are_isolated(
-    repository,
-    users,
+    repositories,
     history,
 ):
-    _, pablo = users
-    _, m2, _, m4, _ = history
 
-    messages = repository.get_recent_messages(
-        pablo.id,
-        limit=20,
+    _, pablo = repositories
+
+    messages = pablo.get_recent_messages(
+        limit=20
     )
 
-    assert [m["id"] for m in messages] == [
-        m2,
-        m4,
+    assert [m["content"] for m in messages] == [
+        "Estoy estudiando medicina.",
+        "En que curso estas?",
     ]
 
 
 def test_recent_messages_zero_limit(
     repository,
-    users,
     history,
 ):
-    nico, _ = users
 
     assert repository.get_recent_messages(
-        nico.id,
-        limit=0,
+        limit=0
     ) == []
 
 
 def test_recent_messages_negative_limit(
     repository,
-    users,
 ):
-    nico, _ = users
 
     with pytest.raises(
         ValueError,
         match="Message limit must be non-negative",
     ):
+
         repository.get_recent_messages(
-            nico.id,
-            limit=-1,
+            limit=-1
         )
 
 
 def test_message_context_isolated_and_ordered(
-    repository,
-    users,
+    repositories,
     history,
 ):
-    nico, _ = users
-    m1, _, m3, _, m5 = history
 
-    context = repository.get_message_context(
-        nico.id,
-        m3,
-    )
+    nico, pablo = repositories
 
-    assert [m["id"] for m in context] == [
-        m1,
-        m3,
-        m5,
+    _, _, m3, m4, _ = history
+
+    nico_context = nico.get_message_context(m3)
+
+    pablo_context = pablo.get_message_context(m4)
+
+    assert [
+        m["content"]
+        for m in nico_context
+    ] == [
+        "Mi perra se llama Kenya.",
+        "Cuantos anos tiene?",
+        "Tiene seis anos.",
+    ]
+
+    assert [
+        m["content"]
+        for m in pablo_context
+    ] == [
+        "Estoy estudiando medicina.",
+        "En que curso estas?",
     ]
 
 
 def test_context_respects_before_limit(
     repository,
-    users,
     history,
 ):
-    nico, _ = users
+
     _, _, m3, _, m5 = history
 
     context = repository.get_message_context(
-        nico.id,
         m5,
         before=1,
         after=0,
@@ -319,14 +323,12 @@ def test_context_respects_before_limit(
 
 def test_context_respects_after_limit(
     repository,
-    users,
     history,
 ):
-    nico, _ = users
+
     m1, _, m3, _, _ = history
 
     context = repository.get_message_context(
-        nico.id,
         m1,
         before=0,
         after=1,
@@ -340,14 +342,12 @@ def test_context_respects_after_limit(
 
 def test_context_zero_limits(
     repository,
-    users,
     history,
 ):
-    nico, _ = users
+
     _, _, m3, _, _ = history
 
     context = repository.get_message_context(
-        nico.id,
         m3,
         before=0,
         after=0,
@@ -366,107 +366,126 @@ def test_context_zero_limits(
 )
 def test_context_rejects_negative_limits(
     repository,
-    users,
     history,
     before,
     after,
 ):
-    nico, _ = users
+
     m1, _, _, _, _ = history
 
     with pytest.raises(
         ValueError,
         match="Context limits must be non-negative",
     ):
+
         repository.get_message_context(
-            nico.id,
             m1,
             before=before,
             after=after,
         )
 
 
-def test_cross_user_context_is_rejected(
-    repository,
-    users,
+def test_cross_memory_context_is_not_returned(
+    repositories,
     history,
 ):
-    nico, pablo = users
-    m1, m2, _, _, _ = history
 
-    assert repository.get_message_context(
-        pablo.id, m1
-    ) == []
+    nico, pablo = repositories
 
-    assert repository.get_message_context(
-        nico.id, m2
-    ) == []
+    _, _, _, _, m5 = history
+
+    assert nico.get_message_context(m5)
+
+    assert pablo.get_message_context(m5) == []
 
 
-def test_unknown_message_context(repository, users):
-    nico, _ = users
+def test_unknown_message_context(repository):
 
-    assert repository.get_message_context(
-        nico.id, 999
-    ) == []
+    assert repository.get_message_context(999) == []
 
 
 def test_history_persists_between_instances(
-    database,
     repository,
-    users,
     history,
 ):
-    nico, _ = users
 
-    expected = repository.get_messages(nico.id)
+    expected = repository.get_messages()
 
-    new_repository = EpisodicRepository(
-        Database(database.path)
+    reopened = MemoryDatabase(
+        repository.database.path,
+        repository.database.user_id,
     )
 
-    assert new_repository.get_messages(
-        nico.id
-    ) == expected
+    new_repository = EpisodicRepository(reopened)
+
+    assert new_repository.get_messages() == expected
 
 
 def test_message_preserves_original_content(
     repository,
-    users,
 ):
-    nico, _ = users
 
     content = "  Hola, Celeste.\n¿Cómo estás?  "
 
     message_id = repository.add_message(
-        nico.id,
         "user",
         content,
     )
 
-    message = repository.get_message(
-        nico.id,
-        message_id,
-    )
+    message = repository.get_message(message_id)
 
     assert message["content"] == content
 
 
 def test_message_content_is_stored_as_data(
     repository,
-    users,
 ):
-    nico, _ = users
 
     content = "'); DROP TABLE episodic_messages; --"
 
     message_id = repository.add_message(
-        nico.id,
         "user",
         content,
     )
 
     assert repository.get_message(
-        nico.id,
-        message_id,
+        message_id
     )["content"] == content
+
+
+def test_repository_rejects_wrong_memory_owner(
+    repository,
+    history,
+):
+
+    wrong_database = MemoryDatabase(
+        repository.database.path,
+        str(uuid4()),
+    )
+
+    wrong_repository = EpisodicRepository(
+        wrong_database
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Memory owner mismatch",
+    ):
+
+        wrong_repository.get_messages()
+
+
+def test_repository_does_not_recreate_missing_memory(
+    repository,
+):
+
+    repository.database.path.unlink()
+
+    with pytest.raises(sqlite3.OperationalError):
+
+        repository.add_message(
+            "user",
+            "Hola.",
+        )
+
+    assert not repository.database.path.exists()

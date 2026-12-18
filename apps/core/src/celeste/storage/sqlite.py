@@ -20,19 +20,26 @@ class SQLiteDatabase:
         connection = sqlite3.connect(
             f"{self.path.as_uri()}?mode=rw",
             uri=True,
+            timeout=5.0,
             autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL,
         )
 
         try:
+
             connection.row_factory = sqlite3.Row
 
             connection.execute(
                 "PRAGMA foreign_keys = ON"
             )
 
+            connection.execute(
+                "PRAGMA synchronous = FULL"
+            )
+
             return connection
 
         except Exception:
+
             connection.close()
             raise
 
@@ -67,6 +74,16 @@ class SQLiteDatabase:
         with closing(self._open_connection()) as connection:
 
             try:
+                journal_mode = connection.execute(
+                    "PRAGMA journal_mode = DELETE"
+                ).fetchone()[0]
+
+                if journal_mode.lower() != "delete":
+
+                    raise RuntimeError(
+                        "Unable to configure database journal mode"
+                    )
+
                 connection.executescript(
                     "BEGIN IMMEDIATE;\n"
                     + self.schema_sql

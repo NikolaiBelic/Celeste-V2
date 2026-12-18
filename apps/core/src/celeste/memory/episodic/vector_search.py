@@ -1,20 +1,29 @@
-
-import struct
-
 from contextlib import closing
+from heapq import nsmallest
 
-from celeste.storage.database import Database
-from celeste.embeddings.similarity import cosine_similarity
+import numpy as np
+
+from celeste.memory.database import MemoryDatabase
+from celeste.embeddings.similarity import (
+    vector_norm,
+    cosine_similarity_batch,
+)
+
+
+BATCH_SIZE = 512
 
 
 class VectorSearch:
 
-    def __init__(self, database: Database) -> None:
+    def __init__(
+        self,
+        database: MemoryDatabase,
+    ) -> None:
+
         self.database = database
 
     def search(
         self,
-        users_id: int,
         vector: list[float],
         model: str,
         limit: int = 5,
@@ -32,72 +41,101 @@ class VectorSearch:
                 "Search limit must be positive"
             )
 
+        dimensions = len(vector)
+
+        query_norm = vector_norm(vector)
+
+        query = np.asarray(
+            vector,
+            dtype=np.float64,
+        )
+
+        user_id = self.database.user_id
+
         sql = """
             SELECT
                 m.id,
-                m.users_id,
                 m.role,
                 m.content,
                 m.created_at,
-                e.dimensions,
                 e.vector
             FROM episodic_embeddings AS e
             INNER JOIN episodic_messages AS m
                 ON m.id = e.episodic_messages_id
-            WHERE m.users_id = ?
-              AND e.model = ?
+            WHERE e.model = ?
               AND e.dimensions = ?
         """
 
         parameters = [
-            users_id,
             model,
-            len(vector),
+            dimensions,
         ]
 
         if date_from is not None:
+
             sql += " AND m.created_at >= ?"
+
             parameters.append(date_from)
 
         if date_to is not None:
-            sql += " AND m.created_at < ?"
-            parameters.append(date_to)
 
-        results = []
+            sql += " AND m.created_at < ?"
+
+            parameters.append(date_to)
 
         with closing(self.database.connect()) as connection:
 
-            rows = connection.execute(
+            cursor = connection.execute(
                 sql,
                 parameters,
             )
 
-            for row in rows:
+            def scored_results():
 
-                stored_vector = list(
-                    struct.unpack(
-                        f"<{row['dimensions']}f",
-                        row["vector"],
+                while True:
+
+                    rows = cursor.fetchmany(BATCH_SIZE)
+
+                    if not rows:
+                        break
+
+                    raw_vectors = b"".join(
+                        row["vector"]
+                        for row in rows
                     )
-                )
 
-                score = cosine_similarity(
-                    vector,
-                    stored_vector,
-                )
+                    vectors = np.frombuffer(
+                        raw_vectors,
+                        dtype="<f4",
+                    ).reshape(
+                        len(rows),
+                        dimensions,
+                    ).astype(
+                        np.float64
+                    )
 
-                results.append({
-                    "message_id": row["id"],
-                    "users_id": row["users_id"],
-                    "role": row["role"],
-                    "content": row["content"],
-                    "created_at": row["created_at"],
-                    "score": score,
-                })
+                    scores = cosine_similarity_batch(
+                        query,
+                        vectors,
+                        query_norm=query_norm,
+                    )
 
-        results.sort(
-            key=lambda result: result["score"],
-            reverse=True,
-        )
+                    for row, score in zip(rows, scores):
 
-        return results[:limit]
+                        yield {
+                            "message_id": row["id"],
+                            "users_id": user_id,
+                            "role": row["role"],
+                            "content": row["content"],
+                            "created_at": row["created_at"],
+                            "score": float(score),
+                        }
+
+            return nsmallest(
+                limit,
+                scored_results(),
+                key=lambda result: (
+                    -result["score"],
+                    result["message_id"],
+                ),
+            )

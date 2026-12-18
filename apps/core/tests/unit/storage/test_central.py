@@ -239,3 +239,40 @@ def test_user_identity_is_immutable(database):
                 str(uuid4()),
                 user_id,
             ))
+
+def test_central_rejects_invalid_admin_value(tmp_path):
+
+    import sqlite3
+
+    from contextlib import closing
+    from uuid import uuid4
+
+    database = CentralDatabase(
+        tmp_path / "central.db"
+    )
+
+    database.initialize()
+
+    with closing(database.connect()) as connection:
+
+        with pytest.raises(sqlite3.IntegrityError):
+
+            connection.execute(
+                """
+                INSERT INTO users (
+                    id,
+                    display_name,
+                    is_admin,
+                    created_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    str(uuid4()),
+                    "Nico",
+                    2,
+                    "2026-12-18T10:00:00+00:00",
+                    "2026-12-18T10:00:00+00:00",
+                ),
+            )

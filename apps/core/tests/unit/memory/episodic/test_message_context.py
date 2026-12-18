@@ -1,23 +1,26 @@
+from uuid import uuid4
 
 import pytest
 
-from celeste.storage.database import Database
-from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.database import MemoryDatabase
+from celeste.memory.episodic.repository import EpisodicRepository
 
 
 @pytest.fixture
 def repository(tmp_path):
 
-    database = Database(tmp_path / "test.db")
-    database.initialize()
+    database = MemoryDatabase(
+        tmp_path / "test.db",
+        str(uuid4()),
+    )
 
-    return ConversationRepository(database)
+    database.create()
+
+    return EpisodicRepository(database)
 
 
 @pytest.fixture
-def conversation_messages(repository):
-
-    conversation_id = repository.create()
+def message_ids(repository):
 
     messages = [
         ("user", "Hoy he llevado a Kenya al veterinario."),
@@ -28,81 +31,79 @@ def conversation_messages(repository):
     ]
 
     return [
-        repository.add_message(
-            conversation_id,
-            role,
-            content,
-        )
+        repository.add_message(role, content)
         for role, content in messages
     ]
 
 
 def test_retrieves_surrounding_messages(
     repository,
-    conversation_messages,
+    message_ids,
 ):
 
-    ids = conversation_messages
-
     results = repository.get_message_context(
-        ids[2],
+        message_ids[2],
         before=1,
         after=1,
     )
 
-    assert [row["id"] for row in results] == ids[1:4]
+    assert [
+        row["id"] for row in results
+    ] == message_ids[1:4]
 
 
 def test_default_context_window(
     repository,
-    conversation_messages,
+    message_ids,
 ):
-
-    ids = conversation_messages
-
-    results = repository.get_message_context(ids[2])
-
-    assert [row["id"] for row in results] == ids
-
-
-def test_context_at_start_of_conversation(
-    repository,
-    conversation_messages,
-):
-
-    ids = conversation_messages
 
     results = repository.get_message_context(
-        ids[0],
+        message_ids[2]
+    )
+
+    assert [
+        row["id"] for row in results
+    ] == message_ids
+
+
+def test_context_at_start_of_memory(
+    repository,
+    message_ids,
+):
+
+    results = repository.get_message_context(
+        message_ids[0],
         before=2,
         after=2,
     )
 
-    assert [row["id"] for row in results] == ids[:3]
+    assert [
+        row["id"] for row in results
+    ] == message_ids[:3]
 
 
-def test_context_at_end_of_conversation(
+def test_context_at_end_of_memory(
     repository,
-    conversation_messages,
+    message_ids,
 ):
 
-    ids = conversation_messages
-
     results = repository.get_message_context(
-        ids[-1],
+        message_ids[-1],
         before=2,
         after=2,
     )
 
-    assert [row["id"] for row in results] == ids[-3:]
+    assert [
+        row["id"] for row in results
+    ] == message_ids[-3:]
 
 
 def test_zero_context_returns_target(
     repository,
-    conversation_messages,
+    message_ids,
 ):
 
-    target = conversation_messages[2]
+    target = message_ids[2]
 
     results = repository.get_message_context(
         target,
@@ -110,7 +111,9 @@ def test_zero_context_returns_target(
         after=0,
     )
 
-    assert [row["id"] for row in results] == [target]
+    assert [
+        row["id"] for row in results
+    ] == [target]
 
 
 def test_missing_message(repository):
@@ -118,30 +121,44 @@ def test_missing_message(repository):
     assert repository.get_message_context(9999) == []
 
 
-def test_context_does_not_cross_conversations(repository):
+def test_context_does_not_cross_memories(
+    repository,
+    tmp_path,
+):
 
-    first = repository.create()
-    second = repository.create()
-
-    first_message = repository.add_message(
-        first, "user", "Mensaje inicial"
+    pablo_database = MemoryDatabase(
+        tmp_path / "pablo.db",
+        str(uuid4()),
     )
 
-    repository.add_message(
-        second, "user", "Otra conversación"
+    pablo_database.create()
+
+    pablo_repository = EpisodicRepository(
+        pablo_database
+    )
+
+    first_message = repository.add_message(
+        "user", "Mensaje inicial de Nico"
+    )
+
+    pablo_first = pablo_repository.add_message(
+        "user", "Mensaje inicial de Pablo"
     )
 
     target = repository.add_message(
-        first, "assistant", "Respuesta"
+        "assistant", "Respuesta a Nico"
     )
 
-    repository.add_message(
-        second, "assistant", "Otra respuesta"
+    pablo_target = pablo_repository.add_message(
+        "assistant", "Respuesta a Pablo"
     )
 
     last_message = repository.add_message(
-        first, "user", "Mensaje final"
+        "user", "Mensaje final de Nico"
     )
+
+    assert first_message == pablo_first
+    assert target == pablo_target
 
     results = repository.get_message_context(
         target,
@@ -149,32 +166,59 @@ def test_context_does_not_cross_conversations(repository):
         after=10,
     )
 
-    assert [row["id"] for row in results] == [
+    assert [
+        row["id"] for row in results
+    ] == [
         first_message,
         target,
         last_message,
     ]
 
+    assert [
+        row["content"] for row in results
+    ] == [
+        "Mensaje inicial de Nico",
+        "Respuesta a Nico",
+        "Mensaje final de Nico",
+    ]
+
+    pablo_results = pablo_repository.get_message_context(
+        pablo_target,
+        before=10,
+        after=10,
+    )
+
+    assert [
+        row["content"] for row in pablo_results
+    ] == [
+        "Mensaje inicial de Pablo",
+        "Respuesta a Pablo",
+    ]
+
 
 def test_preserves_message_metadata(
     repository,
-    conversation_messages,
+    message_ids,
 ):
 
     results = repository.get_message_context(
-        conversation_messages[0],
+        message_ids[0],
         before=0,
         after=0,
     )
 
     message = results[0]
 
+    assert message["id"] == message_ids[0]
     assert message["role"] == "user"
+
     assert message["content"] == (
         "Hoy he llevado a Kenya al veterinario."
     )
+
     assert "created_at" in message
-    assert "conversation_id" in message
+    assert "conversation_id" not in message
+    assert "users_id" not in message
 
 
 @pytest.mark.parametrize(

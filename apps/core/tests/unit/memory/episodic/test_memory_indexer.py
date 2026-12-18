@@ -33,11 +33,11 @@ async def test_index_new_message(
     indexer = MemoryIndexer(embeddings, repository)
 
     await indexer.index(
-        10, 1, "Mi perra se llama Kenya."
+        1, "Mi perra se llama Kenya."
     )
 
     repository.get.assert_called_once_with(
-        10, 1, "bge-m3"
+        1, "bge-m3"
     )
 
     embeddings.embed.assert_awaited_once_with(
@@ -45,7 +45,6 @@ async def test_index_new_message(
     )
 
     repository.save.assert_called_once_with(
-        10,
         1,
         "bge-m3",
         [0.1, 0.2, 0.3],
@@ -62,7 +61,7 @@ async def test_index_skips_existing_embedding(
     indexer = MemoryIndexer(embeddings, repository)
 
     await indexer.index(
-        10, 1, "Mensaje ya indexado"
+        1, "Mensaje ya indexado"
     )
 
     embeddings.embed.assert_not_called()
@@ -76,7 +75,7 @@ async def test_index_skips_empty_content(
 ):
     indexer = MemoryIndexer(embeddings, repository)
 
-    await indexer.index(10, 1, "   ")
+    await indexer.index(1, "   ")
 
     repository.get.assert_not_called()
     embeddings.embed.assert_not_called()
@@ -93,7 +92,7 @@ async def test_index_rejects_unexpected_embedding_count(
     indexer = MemoryIndexer(embeddings, repository)
 
     with pytest.raises(RuntimeError):
-        await indexer.index(10, 1, "Mensaje")
+        await indexer.index(1, "Mensaje")
 
     repository.save.assert_not_called()
 
@@ -110,7 +109,7 @@ async def test_index_propagates_provider_error(
     indexer = MemoryIndexer(embeddings, repository)
 
     with pytest.raises(RuntimeError):
-        await indexer.index(10, 1, "Mensaje")
+        await indexer.index(1, "Mensaje")
 
     repository.save.assert_not_called()
 
@@ -121,13 +120,13 @@ async def test_index_propagates_repository_error(
     repository,
 ):
     repository.save.side_effect = ValueError(
-        "Message not found for this user"
+        "Message not found"
     )
 
     indexer = MemoryIndexer(embeddings, repository)
 
     with pytest.raises(
         ValueError,
-        match="Message not found for this user",
+        match="Message not found",
     ):
-        await indexer.index(10, 1, "Mensaje")
+        await indexer.index(1, "Mensaje")

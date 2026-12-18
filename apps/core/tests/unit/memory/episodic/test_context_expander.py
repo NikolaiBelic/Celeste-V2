@@ -2,13 +2,18 @@ from unittest.mock import Mock
 
 import pytest
 
-from celeste.memory.episodic.repository import ConversationRepository
+from celeste.memory.episodic.repository import EpisodicRepository
 from celeste.memory.episodic.context_expander import ContextExpander
+
+
+USER_ID = "00000000-0000-4000-8000-000000000001"
 
 
 @pytest.fixture
 def repository():
-    return Mock(spec=ConversationRepository)
+    repository = Mock(spec=EpisodicRepository)
+    repository.database = Mock(user_id=USER_ID)
+    return repository
 
 
 @pytest.fixture
@@ -22,7 +27,7 @@ def make_memory(message_id, content):
         "role": "user",
         "content": content,
         "score": 0.85,
-        "conversation_id": 1,
+        "users_id": USER_ID,
         "created_at": "2026-12-14",
     }
 
@@ -178,3 +183,55 @@ def test_invalid_context_limits(repository, before, after):
             before=before,
             after=after,
         )
+
+def test_rejects_foreign_memory(repository, expander):
+
+    memory = make_memory(10, "Recuerdo de Pablo")
+
+    memory["users_id"] = (
+        "00000000-0000-4000-8000-000000000002"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        expander.expand([memory])
+
+    repository.get_message_context.assert_not_called()
+
+
+def test_rejects_memory_without_owner(repository, expander):
+
+    memory = make_memory(10, "Recuerdo sin propietario")
+
+    del memory["users_id"]
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        expander.expand([memory])
+
+    repository.get_message_context.assert_not_called()
+
+
+def test_validates_all_memories_before_expanding(
+    repository,
+    expander,
+):
+
+    valid = make_memory(10, "Recuerdo de Nico")
+    foreign = make_memory(20, "Recuerdo de Pablo")
+
+    foreign["users_id"] = (
+        "00000000-0000-4000-8000-000000000002"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        expander.expand([valid, foreign])
+
+    repository.get_message_context.assert_not_called()

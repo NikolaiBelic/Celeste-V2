@@ -90,10 +90,12 @@ def test_environments_are_isolated(monkeypatch):
     assert dev.backup_dir != prod.backup_dir
 
 def test_database_environment_isolation(monkeypatch, tmp_path):
-    from contextlib import closing
-    from celeste.storage.database import Database
 
-    monkeypatch.setenv("CELESTE_DATA_DIR", str(tmp_path))
+    from celeste.storage.central import CentralDatabase
+    from celeste.users.repository import UserRepository
+    from celeste.users.service import UserService
+    from celeste.memory.manager import MemoryManager
+    from celeste.memory.episodic.repository import EpisodicRepository
 
     monkeypatch.setenv("CELESTE_ENV", "dev")
     dev_settings = load_settings()
@@ -101,43 +103,59 @@ def test_database_environment_isolation(monkeypatch, tmp_path):
     monkeypatch.setenv("CELESTE_ENV", "prod")
     prod_settings = load_settings()
 
-    assert dev_settings.database_path != prod_settings.database_path
-
-    dev_db = Database(dev_settings.database_path)
-    prod_db = Database(prod_settings.database_path)
+    dev_db = CentralDatabase(dev_settings.database_path)
+    prod_db = CentralDatabase(prod_settings.database_path)
 
     dev_db.initialize()
     prod_db.initialize()
 
-    with closing(dev_db.connect()) as connection:
-        connection.execute(
-            """
-            INSERT INTO users (
-                display_name,
-                is_admin,
-                created_at,
-                updated_at
-            )
-            VALUES (?, ?, ?, ?)
-            """,
-            (
-                "Nico",
-                1,
-                "2026-12-17T20:00:00+00:00",
-                "2026-12-17T20:00:00+00:00",
-            ),
-        )
+    dev_users = UserRepository(dev_db)
+    prod_users = UserRepository(prod_db)
 
-        connection.commit()
+    dev_manager = MemoryManager(
+        dev_db,
+        dev_settings.memory_dir,
+    )
 
-        assert connection.execute(
-            "SELECT COUNT(*) FROM users"
-        ).fetchone()[0] == 1
+    prod_manager = MemoryManager(
+        prod_db,
+        prod_settings.memory_dir,
+    )
 
-    with closing(prod_db.connect()) as connection:
-        assert connection.execute(
-            "SELECT COUNT(*) FROM users"
-        ).fetchone()[0] == 0
+    dev_service = UserService(
+        dev_users,
+        dev_manager,
+    )
+
+    prod_service = UserService(
+        prod_users,
+        prod_manager,
+    )
+
+    dev_user = dev_service.register_initial_admin("Nico")
+
+    assert dev_users.count() == 1
+    assert prod_users.count() == 0
+
+    prod_user = prod_service.register_initial_admin("Nico")
+
+    dev_memory = dev_manager.for_user(dev_user.id)
+    prod_memory = prod_manager.for_user(prod_user.id)
+
+    dev_repository = EpisodicRepository(dev_memory)
+    prod_repository = EpisodicRepository(prod_memory)
+
+    dev_repository.add_message(
+        "user",
+        "Mensaje exclusivo de DEV",
+    )
+
+    assert len(dev_repository.get_messages()) == 1
+    assert prod_repository.get_messages() == []
+
+    assert dev_memory.path != prod_memory.path
+    assert dev_user.id != prod_user.id
+
 
 def test_dev_memory_directory(monkeypatch, tmp_path):
     monkeypatch.setenv("CELESTE_DATA_DIR", str(tmp_path))

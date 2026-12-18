@@ -1,10 +1,14 @@
 
+import struct
+
+from contextlib import closing
+from pathlib import Path
+from uuid import uuid4
 from unittest.mock import Mock
 
 import pytest
 
-from celeste.storage.database import Database
-from celeste.users import UserRepository
+from celeste.memory.database import MemoryDatabase
 from celeste.memory.episodic.repository import EpisodicRepository
 from celeste.memory.episodic.embedding_repository import EmbeddingRepository
 from celeste.memory.episodic.vector_search import VectorSearch
@@ -12,7 +16,7 @@ from celeste.memory.episodic.text_search import TextSearch
 from celeste.memory.episodic.hybrid_search import HybridSearch
 
 
-USER_ID = 10
+USER_ID = "00000000-0000-4000-8000-000000000001"
 
 
 @pytest.fixture
@@ -20,6 +24,13 @@ def searches():
 
     vector = Mock(spec=VectorSearch)
     text = Mock(spec=TextSearch)
+
+    database = MemoryDatabase(
+        Path("mock.db"), USER_ID
+    )
+
+    vector.database = database
+    text.database = database
 
     vector.search.return_value = []
     text.search.return_value = []
@@ -57,7 +68,6 @@ def test_hybrid_combines_both_searches(searches):
     ]
 
     results = hybrid.search(
-        USER_ID,
         "Kenya",
         [1.0, 0.0],
         model="test-model",
@@ -82,7 +92,6 @@ def test_hybrid_removes_duplicate_messages(searches):
     text.search.return_value = [message]
 
     results = hybrid.search(
-        USER_ID,
         "Kenya",
         [1.0, 0.0],
         model="test-model",
@@ -106,7 +115,6 @@ def test_hybrid_prioritizes_shared_results(searches):
     ]
 
     results = hybrid.search(
-        USER_ID,
         "Cuánto pesa Kenya",
         [1.0, 0.0],
         model="test-model",
@@ -126,7 +134,6 @@ def test_hybrid_calculates_rrf_score(searches):
     text.search.return_value = [message]
 
     results = hybrid.search(
-        USER_ID,
         "Kenya",
         [1.0, 0.0],
         model="test-model",
@@ -146,7 +153,6 @@ def test_hybrid_respects_limit(searches):
     ]
 
     results = hybrid.search(
-        USER_ID,
         "Mensaje",
         [1.0, 0.0],
         model="test-model",
@@ -160,7 +166,6 @@ def test_hybrid_requests_more_candidates(searches):
     hybrid, vector, text = searches
 
     hybrid.search(
-        USER_ID,
         "Kenya",
         [1.0, 0.0],
         model="test-model",
@@ -168,14 +173,12 @@ def test_hybrid_requests_more_candidates(searches):
     )
 
     vector.search.assert_called_once_with(
-        USER_ID,
         [1.0, 0.0],
         model="test-model",
         limit=9,
     )
 
     text.search.assert_called_once_with(
-        USER_ID,
         "Kenya",
         limit=9,
     )
@@ -185,7 +188,6 @@ def test_hybrid_handles_empty_results(searches):
     hybrid, _, _ = searches
 
     results = hybrid.search(
-        USER_ID,
         "Asturias",
         [1.0, 0.0],
         model="test-model",
@@ -202,7 +204,6 @@ def test_hybrid_handles_only_text_results(searches):
     ]
 
     results = hybrid.search(
-        USER_ID,
         "Asturias",
         [1.0, 0.0],
         model="test-model",
@@ -222,7 +223,6 @@ def test_hybrid_preserves_metadata(searches):
     vector.search.return_value = [message]
 
     result = hybrid.search(
-        USER_ID,
         "Nombre",
         [1.0, 0.0],
         model="test-model",
@@ -238,7 +238,6 @@ def test_hybrid_rejects_invalid_limit(searches):
 
     with pytest.raises(ValueError):
         hybrid.search(
-            USER_ID,
             "Kenya",
             [1.0, 0.0],
             model="test-model",
@@ -264,7 +263,6 @@ def test_hybrid_handles_only_vector_results(searches):
     ]
 
     results = hybrid.search(
-        USER_ID,
         "Desarrollo de software",
         [1.0, 0.0],
         model="test-model",
@@ -291,7 +289,6 @@ def test_hybrid_does_not_mutate_original_results(
     text.search.return_value = [message]
 
     hybrid.search(
-        USER_ID,
         "Kenya",
         [1.0, 0.0],
         model="test-model",
@@ -304,6 +301,13 @@ def test_hybrid_supports_custom_rank_constant():
 
     vector = Mock(spec=VectorSearch)
     text = Mock(spec=TextSearch)
+
+    database = MemoryDatabase(
+        Path("mock.db"), USER_ID
+    )
+
+    vector.database = database
+    text.database = database
 
     message = make_result(
         1, "Kenya pesa 16 kilos."
@@ -319,7 +323,6 @@ def test_hybrid_supports_custom_rank_constant():
     )
 
     results = hybrid.search(
-        USER_ID,
         "Kenya",
         [1.0, 0.0],
         model="test-model",
@@ -344,7 +347,6 @@ def test_hybrid_breaks_score_ties_by_message_id(
     ]
 
     results = hybrid.search(
-        USER_ID,
         "Mensaje",
         [1.0, 0.0],
         model="test-model",
@@ -369,7 +371,7 @@ def test_hybrid_rejects_foreign_results(
     foreign_message = make_result(
         1,
         "Mensaje de otro usuario.",
-        users_id=999,
+        users_id=str(uuid4()),
     )
 
     if source == "vector":
@@ -386,85 +388,82 @@ def test_hybrid_rejects_foreign_results(
         match="belonging to another user",
     ):
         hybrid.search(
-            USER_ID,
             "Mensaje",
             [1.0, 0.0],
             model="test-model",
         )
 
-
 def test_hybrid_real_multiuser_search(tmp_path):
 
-    database = Database(
-        tmp_path / "hybrid_test.db"
+    nico_db = MemoryDatabase(
+        tmp_path / "nico.db",
+        str(uuid4()),
     )
 
-    database.initialize()
+    pablo_db = MemoryDatabase(
+        tmp_path / "pablo.db",
+        str(uuid4()),
+    )
 
-    users = UserRepository(database)
-    messages = EpisodicRepository(database)
-    embeddings = EmbeddingRepository(database)
+    nico_db.create()
+    pablo_db.create()
 
-    nico = users.create("Nico", is_admin=True)
-    pablo = users.create("Pablo")
+    nico_messages = EpisodicRepository(nico_db)
+    pablo_messages = EpisodicRepository(pablo_db)
 
-    first = messages.add_message(
-        nico.id,
+    nico_embeddings = EmbeddingRepository(nico_db)
+    pablo_embeddings = EmbeddingRepository(pablo_db)
+
+    first = nico_messages.add_message(
         "user",
         "Kenya pesa 16 kilos.",
     )
 
-    second = messages.add_message(
-        pablo.id,
+    second = pablo_messages.add_message(
         "user",
         "Kenya Kenya Kenya.",
     )
 
-    third = messages.add_message(
-        nico.id,
+    third = nico_messages.add_message(
         "user",
         "Trabajo como desarrollador.",
     )
 
-    embeddings.save(
-        nico.id,
-        first,
-        "test-model",
-        [0.8, 0.6],
+    nico_embeddings.save(
+        first, "test-model", [0.8, 0.6]
     )
 
-    embeddings.save(
-        pablo.id,
-        second,
-        "test-model",
-        [1.0, 0.0],
+    pablo_embeddings.save(
+        second, "test-model", [1.0, 0.0]
     )
 
-    embeddings.save(
-        nico.id,
-        third,
-        "test-model",
-        [0.0, 1.0],
+    nico_embeddings.save(
+        third, "test-model", [0.0, 1.0]
     )
 
-    hybrid = HybridSearch(
-        VectorSearch(database),
-        TextSearch(database),
+    nico_search = HybridSearch(
+        VectorSearch(nico_db),
+        TextSearch(nico_db),
     )
 
-    nico_results = hybrid.search(
-        nico.id,
+    pablo_search = HybridSearch(
+        VectorSearch(pablo_db),
+        TextSearch(pablo_db),
+    )
+
+    nico_results = nico_search.search(
         "Kenya",
         [1.0, 0.0],
         model="test-model",
     )
 
-    pablo_results = hybrid.search(
-        pablo.id,
+    pablo_results = pablo_search.search(
         "Kenya",
         [1.0, 0.0],
         model="test-model",
     )
+
+    assert first == second
 
     assert [
         result["message_id"]
@@ -477,15 +476,206 @@ def test_hybrid_real_multiuser_search(tmp_path):
     ] == [second]
 
     assert all(
-        result["users_id"] == nico.id
+        result["users_id"] == nico_db.user_id
         for result in nico_results
     )
 
     assert all(
-        result["users_id"] == pablo.id
+        result["users_id"] == pablo_db.user_id
         for result in pablo_results
+    )
+
+    assert (
+        nico_results[0]["content"]
+        == "Kenya pesa 16 kilos."
+    )
+
+    assert (
+        pablo_results[0]["content"]
+        == "Kenya Kenya Kenya."
     )
 
     assert nico_results[0]["score"] == pytest.approx(
         2 / 61
+    )
+
+
+def test_hybrid_rejects_different_memory_owners(tmp_path):
+
+    nico_db = MemoryDatabase(
+        tmp_path / "nico.db",
+        str(uuid4()),
+    )
+
+    pablo_db = MemoryDatabase(
+        tmp_path / "pablo.db",
+        str(uuid4()),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="same memory database",
+    ):
+        HybridSearch(
+            VectorSearch(nico_db),
+            TextSearch(pablo_db),
+        )
+
+
+def test_hybrid_rejects_different_database_paths(tmp_path):
+
+    user_id = str(uuid4())
+
+    first_db = MemoryDatabase(
+        tmp_path / "first.db",
+        user_id,
+    )
+
+    second_db = MemoryDatabase(
+        tmp_path / "second.db",
+        user_id,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="same memory database",
+    ):
+        HybridSearch(
+            VectorSearch(first_db),
+            TextSearch(second_db),
+        )
+
+
+def test_hybrid_ranking_is_independent_of_other_memories(
+    tmp_path,
+):
+
+    nico_db = MemoryDatabase(
+        tmp_path / "nico.db",
+        str(uuid4()),
+    )
+
+    pablo_db = MemoryDatabase(
+        tmp_path / "pablo.db",
+        str(uuid4()),
+    )
+
+    nico_db.create()
+    pablo_db.create()
+
+    messages = EpisodicRepository(nico_db)
+    embeddings = EmbeddingRepository(nico_db)
+
+    records = [
+        ("Kenya pesa 16 kilos.", [0.8, 0.6]),
+        ("Kenya tiene seis anos.", [0.6, 0.8]),
+        ("Estuve de vacaciones en Asturias.", [1.0, 0.0]),
+        ("Trabajo como desarrollador.", [0.0, 1.0]),
+    ]
+
+    for content, vector in records:
+
+        message_id = messages.add_message(
+            "user",
+            content,
+        )
+
+        embeddings.save(
+            message_id,
+            "test-model",
+            vector,
+        )
+
+    vector_search = VectorSearch(nico_db)
+    text_search = TextSearch(nico_db)
+
+    hybrid = HybridSearch(
+        vector_search,
+        text_search,
+    )
+
+    query = "Kenya Asturias"
+    query_vector = [1.0, 0.0]
+    model = "test-model"
+
+    vector_before = vector_search.search(
+        query_vector, model
+    )
+
+    text_before = text_search.search(query)
+
+    hybrid_before = hybrid.search(
+        query, query_vector, model
+    )
+
+    assert vector_before
+    assert text_before
+    assert hybrid_before
+
+    timestamp = "2026-01-01T10:00:00+00:00"
+
+    with closing(pablo_db.connect()) as connection:
+
+        connection.executemany(
+            """
+            INSERT INTO episodic_messages (
+                role,
+                content,
+                created_at
+            )
+            VALUES ('user', ?, ?)
+            """,
+            (
+                (
+                    f"Kenya Kenya Asturias recuerdo {i}",
+                    timestamp,
+                )
+                for i in range(10_000)
+            ),
+        )
+
+        connection.execute(
+            """
+            INSERT INTO episodic_embeddings (
+                episodic_messages_id,
+                model,
+                dimensions,
+                vector,
+                created_at
+            )
+            SELECT id, ?, 2, ?, ?
+            FROM episodic_messages
+            """,
+            (
+                model,
+                struct.pack("<2f", 1.0, 0.0),
+                timestamp,
+            ),
+        )
+
+        connection.commit()
+
+        count = connection.execute(
+            "SELECT COUNT(*) FROM episodic_messages"
+        ).fetchone()[0]
+
+        assert count == 10_000
+
+    pablo_search = HybridSearch(
+        VectorSearch(pablo_db),
+        TextSearch(pablo_db),
+    )
+
+    assert pablo_search.search(
+        query, query_vector, model
+    )
+
+    assert vector_before == vector_search.search(
+        query_vector, model
+    )
+
+    assert text_before == text_search.search(query)
+
+    assert hybrid_before == hybrid.search(
+        query, query_vector, model
     )

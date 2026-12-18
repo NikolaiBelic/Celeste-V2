@@ -250,3 +250,55 @@ def test_schema_creation_is_atomic(tmp_path):
     assert tables == []
     assert version == 0
     assert application_id == 0
+
+@pytest.mark.parametrize(
+    "database_type",
+    ["central", "memory"],
+)
+def test_database_connection_policy(
+    tmp_path,
+    database_type,
+):
+
+    from contextlib import closing
+    from uuid import uuid4
+
+    from celeste.storage.central import CentralDatabase
+    from celeste.memory.database import MemoryDatabase
+
+    if database_type == "central":
+
+        database = CentralDatabase(
+            tmp_path / "central.db"
+        )
+
+        database.initialize()
+
+    else:
+
+        database = MemoryDatabase(
+            tmp_path / "memory.db",
+            str(uuid4()),
+        )
+
+        database.create()
+
+    for _ in range(2):
+
+        with closing(database.connect()) as connection:
+
+            assert connection.execute(
+                "PRAGMA foreign_keys"
+            ).fetchone()[0] == 1
+
+            assert connection.execute(
+                "PRAGMA busy_timeout"
+            ).fetchone()[0] == 5000
+
+            assert connection.execute(
+                "PRAGMA synchronous"
+            ).fetchone()[0] == 2
+
+            assert connection.execute(
+                "PRAGMA journal_mode"
+            ).fetchone()[0] == "delete"

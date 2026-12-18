@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock, Mock
+from pathlib import Path
 
 from celeste.memory.retrieval.planner import QueryPlan, QueryPlanner
 from celeste.memory.episodic.retriever import MemoryRetriever
@@ -8,6 +9,18 @@ from celeste.memory.episodic.context_selector import ContextSelector
 import pytest
 
 from celeste.memory.episodic.recall import MemoryRecall
+
+
+USER_ID = "00000000-0000-4000-8000-000000000001"
+
+
+def make_search():
+    return Mock(
+        database=Mock(
+            user_id=USER_ID,
+            path=Path("mock.db"),
+        )
+    )
 
 
 @pytest.fixture
@@ -23,7 +36,7 @@ def embeddings():
 
 @pytest.fixture
 def search():
-    return Mock()
+    return make_search()
 
 
 @pytest.mark.asyncio
@@ -51,17 +64,17 @@ async def test_recall_orders_memories_chronologically(
 ):
     search.search.return_value = [
         {
-            "message_id": 8,
+            "users_id": USER_ID, "message_id": 8,
             "content": "Recuerdo reciente",
             "score": 0.9,
         },
         {
-            "message_id": 2,
+            "users_id": USER_ID, "message_id": 2,
             "content": "Recuerdo antiguo",
             "score": 0.7,
         },
         {
-            "message_id": 5,
+            "users_id": USER_ID, "message_id": 5,
             "content": "Recuerdo intermedio",
             "score": 0.6,
         },
@@ -117,7 +130,7 @@ async def test_recall_handles_no_results(embeddings, search):
 
 @pytest.mark.asyncio
 async def test_recall_uses_hybrid_search(embeddings, search):
-    hybrid_search = Mock()
+    hybrid_search = make_search()
     hybrid_search.search.return_value = []
 
     memory = MemoryRecall(
@@ -146,16 +159,16 @@ async def test_recall_uses_hybrid_search(embeddings, search):
 async def test_hybrid_recall_orders_memories(
     embeddings, search
 ):
-    hybrid_search = Mock()
+    hybrid_search = make_search()
 
     hybrid_search.search.return_value = [
         {
-            "message_id": 10,
+            "users_id": USER_ID, "message_id": 10,
             "content": "Recuerdo reciente",
             "score": 0.03,
         },
         {
-            "message_id": 2,
+            "users_id": USER_ID, "message_id": 2,
             "content": "Recuerdo antiguo",
             "score": 0.02,
         },
@@ -179,7 +192,7 @@ async def test_hybrid_recall_orders_memories(
 async def test_hybrid_recall_accepts_custom_limit(
     embeddings, search
 ):
-    hybrid_search = Mock()
+    hybrid_search = make_search()
     hybrid_search.search.return_value = []
 
     memory = MemoryRecall(
@@ -202,7 +215,7 @@ async def test_hybrid_recall_accepts_custom_limit(
 async def test_hybrid_recall_handles_empty_query(
     embeddings, search
 ):
-    hybrid_search = Mock()
+    hybrid_search = make_search()
 
     memory = MemoryRecall(
         embeddings,
@@ -228,7 +241,7 @@ def planned_memory():
         return_value=[[1.0, 0.0]]
     )
 
-    search = Mock()
+    search = make_search()
 
     planner = Mock(spec=QueryPlanner)
 
@@ -243,6 +256,7 @@ def planned_memory():
     )
 
     retriever = Mock(spec=MemoryRetriever)
+    retriever.search = search
     retriever.retrieve.return_value = []
 
     memory = MemoryRecall(
@@ -322,9 +336,9 @@ async def test_planned_recall_orders_memories(planned_memory):
     memory, _, _, _, retriever = planned_memory
 
     retriever.retrieve.return_value = [
-        {"message_id": 15, "content": "Recuerdo reciente"},
-        {"message_id": 3, "content": "Recuerdo antiguo"},
-        {"message_id": 8, "content": "Recuerdo intermedio"},
+        {"users_id": USER_ID, "message_id": 15, "content": "Recuerdo reciente"},
+        {"users_id": USER_ID, "message_id": 3, "content": "Recuerdo antiguo"},
+        {"users_id": USER_ID, "message_id": 8, "content": "Recuerdo intermedio"},
     ]
 
     results = await memory.recall("¿Qué hice ayer?")
@@ -353,10 +367,11 @@ def contextual_memory(planned_memory):
     memory, _, _, _, retriever = planned_memory
 
     expander = Mock(spec=ContextExpander)
+    expander.repository = Mock(database=memory.database)
     selector = Mock(spec=ContextSelector)
 
     original = [
-        {"message_id": 10, "content": "Recuerdo principal"},
+        {"users_id": USER_ID, "message_id": 10, "content": "Recuerdo principal"},
     ]
 
     expanded = [
@@ -368,12 +383,12 @@ def contextual_memory(planned_memory):
 
     selected = [
         {
-            "message_id": 10,
+            "users_id": USER_ID, "message_id": 10,
             "content": "Recuerdo principal",
             "is_primary": True,
         },
         {
-            "message_id": 11,
+            "users_id": USER_ID, "message_id": 11,
             "content": "Contexto asociado",
             "is_primary": False,
         },
@@ -430,17 +445,17 @@ async def test_recall_preserves_rank_before_expansion(contextual_memory):
     memory, retriever, expander, _ = contextual_memory
 
     retriever.retrieve.return_value = [
-        {"message_id": 30},
-        {"message_id": 10},
-        {"message_id": 20},
+        {"users_id": USER_ID, "message_id": 30},
+        {"users_id": USER_ID, "message_id": 10},
+        {"users_id": USER_ID, "message_id": 20},
     ]
 
     await memory.recall("Consulta")
 
     expander.expand.assert_called_once_with([
-        {"message_id": 30},
-        {"message_id": 10},
-        {"message_id": 20},
+        {"users_id": USER_ID, "message_id": 30},
+        {"users_id": USER_ID, "message_id": 10},
+        {"users_id": USER_ID, "message_id": 20},
     ])
 
 
@@ -450,9 +465,9 @@ async def test_recall_orders_selected_context(contextual_memory):
     memory, _, _, selector = contextual_memory
 
     selector.select.return_value = [
-        {"message_id": 30},
-        {"message_id": 10},
-        {"message_id": 20},
+        {"users_id": USER_ID, "message_id": 30},
+        {"users_id": USER_ID, "message_id": 10},
+        {"users_id": USER_ID, "message_id": 20},
     ]
 
     results = await memory.recall("Consulta")
@@ -535,4 +550,160 @@ async def test_recall_without_context_expander(contextual_memory):
     assert results == retriever.retrieve.return_value
 
     expander.expand.assert_not_called()
+    selector.select.assert_not_called()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source",
+    ["vector", "hybrid", "retriever"],
+)
+async def test_recall_rejects_foreign_results(
+    embeddings,
+    search,
+    source,
+):
+
+    memory = MemoryRecall(embeddings, search)
+
+    foreign = {
+        "message_id": 1,
+        "users_id": (
+            "00000000-0000-4000-8000-000000000002"
+        ),
+        "content": "Recuerdo de Pablo",
+    }
+
+    if source == "vector":
+
+        search.search.return_value = [foreign]
+
+    elif source == "hybrid":
+
+        hybrid = make_search()
+        hybrid.search.return_value = [foreign]
+
+        memory.hybrid_search = hybrid
+
+    else:
+
+        retriever = Mock(spec=MemoryRetriever)
+        retriever.search = search
+        retriever.retrieve.return_value = [foreign]
+
+        memory.retriever = retriever
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        await memory.recall("Consulta")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "component",
+    ["hybrid", "retriever", "expander"],
+)
+async def test_recall_rejects_foreign_components(
+    contextual_memory,
+    component,
+):
+
+    memory, retriever, expander, _ = contextual_memory
+
+    foreign_database = Mock(
+        user_id="00000000-0000-4000-8000-000000000002",
+        path=Path("pablo.db"),
+    )
+
+    if component == "hybrid":
+
+        memory.hybrid_search = Mock(
+            database=foreign_database
+        )
+
+    elif component == "retriever":
+
+        retriever.search = Mock(
+            database=foreign_database
+        )
+
+    else:
+
+        expander.repository.database = foreign_database
+
+    with pytest.raises(
+        ValueError,
+        match="same memory database",
+    ):
+        await memory.recall("Consulta")
+
+    memory.embeddings.embed.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_recall_rejects_different_database_path(
+    embeddings,
+    search,
+):
+
+    hybrid = make_search()
+    hybrid.database.path = Path("different.db")
+
+    memory = MemoryRecall(
+        embeddings,
+        search,
+        hybrid_search=hybrid,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="same memory database",
+    ):
+        await memory.recall("Consulta")
+
+    embeddings.embed.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_recall_rejects_foreign_selected_context(
+    contextual_memory,
+):
+
+    memory, _, _, selector = contextual_memory
+
+    selector.select.return_value = [
+        {
+            "message_id": 1,
+            "users_id": (
+                "00000000-0000-4000-8000-000000000002"
+            ),
+            "content": "Contexto de otro usuario",
+        },
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        await memory.recall("Consulta")
+
+
+@pytest.mark.asyncio
+async def test_recall_does_not_hide_expansion_validation_error(
+    contextual_memory,
+):
+
+    memory, _, expander, selector = contextual_memory
+
+    expander.expand.side_effect = ValueError(
+        "Memory does not belong to this user"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+        await memory.recall("Consulta")
+
     selector.select.assert_not_called()
