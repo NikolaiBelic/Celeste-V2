@@ -83,7 +83,7 @@ class MemoryManager:
                     ):
                         database.create()
 
-                    database.validate()
+                    database.migrate()
 
                     if status == MemoryStoreStatus.PROVISIONING:
 
@@ -137,7 +137,7 @@ class MemoryManager:
 
         try:
 
-            database.validate()
+            database.migrate()
 
         except (
             RuntimeError,

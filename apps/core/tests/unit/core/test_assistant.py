@@ -511,3 +511,346 @@ async def test_celeste_does_not_hide_recall_validation_errors(
     provider.chat.assert_not_called()
 
     assert repository.get_messages() == []
+
+@pytest.mark.asyncio
+async def test_celeste_uses_both_memories(repository):
+
+    provider = FakeLLMProvider(
+        response="Tu perra se llama Kenya."
+    )
+
+    message_id = repository.add_message(
+        "user",
+        "Mi perra se llama Kenya.",
+    )
+
+    repository.add_message(
+        "assistant",
+        "Entendido.",
+    )
+
+    episodic = Mock(database=repository.database)
+
+    episodic.recall = AsyncMock(return_value=[
+        {
+            "message_id": message_id,
+            "users_id": repository.database.user_id,
+            "role": "user",
+            "content": "Mi perra se llama Kenya.",
+            "created_at": "2026-12-18T10:00:00+00:00",
+            "score": 0.9,
+        }
+    ])
+
+    semantic = Mock(database=repository.database)
+
+    semantic.recall = AsyncMock(return_value=[
+        {
+            "observation_id": 1,
+            "users_id": repository.database.user_id,
+            "content": "El usuario tiene una perra llamada Kenya.",
+            "created_at": "2026-12-18T10:00:01+00:00",
+            "score": 0.03,
+            "evidence": [
+                {
+                    "id": message_id,
+                    "role": "user",
+                    "content": "Mi perra se llama Kenya.",
+                    "created_at": "2026-12-18T10:00:00+00:00",
+                }
+            ],
+        }
+    ])
+
+    celeste = Celeste(
+        provider,
+        repository,
+        context_limit=1,
+        memory=episodic,
+        semantic_memory=semantic,
+    )
+
+    await celeste.respond("Como se llama mi perra?")
+
+    system_messages = [
+        message["content"]
+        for message in provider.last_messages
+        if message["role"] == "system"
+    ]
+
+    assert len(system_messages) == 2
+
+    assert "Mi perra se llama Kenya." in system_messages[0]
+
+    assert (
+        "El usuario tiene una perra llamada Kenya."
+        in system_messages[1]
+    )
+
+    assert "Mi perra se llama Kenya." in system_messages[1]
+
+
+@pytest.mark.asyncio
+async def test_celeste_survives_semantic_recall_failure(
+    repository,
+):
+
+    provider = FakeLLMProvider(response="Hola.")
+
+    semantic = Mock(database=repository.database)
+
+    semantic.recall = AsyncMock(
+        side_effect=RuntimeError("Search unavailable")
+    )
+
+    celeste = Celeste(
+        provider,
+        repository,
+        semantic_memory=semantic,
+    )
+
+    assert await celeste.respond("Hola") == "Hola."
+
+    assert len(repository.get_messages()) == 2
+
+
+@pytest.mark.asyncio
+async def test_celeste_rejects_foreign_semantic_memory(
+    repository,
+):
+
+    provider = Mock()
+    provider.chat = AsyncMock()
+
+    semantic = Mock(database=repository.database)
+
+    semantic.recall = AsyncMock(return_value=[
+        {
+            "observation_id": 1,
+            "users_id": str(uuid4()),
+            "content": "Informacion privada de otro usuario",
+        }
+    ])
+
+    celeste = Celeste(
+        provider,
+        repository,
+        semantic_memory=semantic,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Memory does not belong to this user",
+    ):
+
+        await celeste.respond("Hola")
+
+    provider.chat.assert_not_called()
+
+    assert repository.get_messages() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "component",
+    ["semantic_memory", "learning"],
+)
+async def test_celeste_rejects_foreign_semantic_components(
+    repository,
+    tmp_path,
+    component,
+):
+
+    foreign_database = MemoryDatabase(
+        tmp_path / "foreign.db",
+        str(uuid4()),
+    )
+
+    provider = Mock()
+    provider.chat = AsyncMock()
+
+    celeste = Celeste(
+        provider,
+        repository,
+        **{
+            component: Mock(database=foreign_database)
+        },
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="same memory database",
+    ):
+
+        await celeste.respond("Hola")
+
+    provider.chat.assert_not_called()
+
+    assert repository.get_messages() == []
+
+
+@pytest.mark.asyncio
+async def test_celeste_learns_from_user_message(
+    repository,
+):
+
+    provider = FakeLLMProvider(response="Entendido.")
+
+    learning = Mock(database=repository.database)
+
+    learning.learn = AsyncMock(return_value={
+        "outcome": "LEARNED",
+    })
+
+    celeste = Celeste(
+        provider,
+        repository,
+        learning=learning,
+    )
+
+    response = await celeste.respond(
+        "Mi perra se llama Kenya."
+    )
+
+    assert response == "Entendido."
+
+    await celeste.flush_learning()
+
+    messages = repository.get_messages()
+
+    learning.learn.assert_awaited_once_with(
+        messages[0]["id"]
+    )
+
+    assert messages[0]["role"] == "user"
+    assert messages[1]["role"] == "assistant"
+
+
+@pytest.mark.asyncio
+async def test_celeste_survives_learning_failure(
+    repository,
+):
+
+    provider = FakeLLMProvider(response="Entendido.")
+
+    learning = Mock(database=repository.database)
+
+    learning.learn = AsyncMock(
+        side_effect=RuntimeError("Extractor unavailable")
+    )
+
+    celeste = Celeste(
+        provider,
+        repository,
+        learning=learning,
+    )
+
+    response = await celeste.respond("Me llamo Nico.")
+
+    await celeste.flush_learning()
+
+    assert response == "Entendido."
+    assert len(repository.get_messages()) == 2
+
+
+@pytest.mark.asyncio
+async def test_celeste_flush_learning_is_idempotent(
+    repository,
+):
+
+    provider = FakeLLMProvider(response="Entendido.")
+
+    learning = Mock(database=repository.database)
+
+    learning.learn = AsyncMock(return_value={
+        "outcome": "SKIPPED",
+    })
+
+    celeste = Celeste(
+        provider,
+        repository,
+        learning=learning,
+    )
+
+    await celeste.respond("Gracias.")
+
+    await celeste.flush_learning()
+    await celeste.flush_learning()
+
+    learning.learn.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_celeste_does_not_learn_failed_response(
+    repository,
+):
+
+    provider = Mock()
+
+    provider.chat = AsyncMock(
+        side_effect=RuntimeError("Model unavailable")
+    )
+
+    learning = Mock(database=repository.database)
+
+    learning.learn = AsyncMock()
+
+    celeste = Celeste(
+        provider,
+        repository,
+        learning=learning,
+    )
+
+    with pytest.raises(RuntimeError):
+
+        await celeste.respond("Me llamo Nico.")
+
+    await celeste.flush_learning()
+
+    learning.learn.assert_not_called()
+
+    assert repository.get_messages() == []
+
+
+@pytest.mark.asyncio
+async def test_next_turn_waits_for_previous_learning(
+    repository,
+):
+
+    events = []
+
+    async def chat(messages):
+
+        events.append("response")
+
+        return "Entendido."
+
+    async def learn(message_id):
+
+        events.append("learning")
+
+        return {"outcome": "LEARNED"}
+
+    provider = Mock()
+    provider.chat = AsyncMock(side_effect=chat)
+
+    learning = Mock(database=repository.database)
+    learning.learn = AsyncMock(side_effect=learn)
+
+    celeste = Celeste(
+        provider,
+        repository,
+        learning=learning,
+    )
+
+    await celeste.respond("Primer mensaje.")
+    await celeste.respond("Segundo mensaje.")
+
+    await celeste.flush_learning()
+
+    assert events == [
+        "response",
+        "learning",
+        "response",
+        "learning",
+    ]

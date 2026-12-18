@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from celeste.storage.sqlite import SQLiteDatabase
 from celeste.storage.schema import memory
-
+from contextlib import closing
 
 class MemoryDatabase(SQLiteDatabase):
 
@@ -33,6 +33,102 @@ class MemoryDatabase(SQLiteDatabase):
 
     def create(self) -> None:
         self._create_schema()
+
+    def migrate(self) -> bool:
+
+        with closing(self._open_connection()) as connection:
+
+            version = connection.execute(
+                "PRAGMA user_version"
+            ).fetchone()[0]
+
+            if version == self.schema_version:
+
+                self._validate_connection(connection)
+
+                return False
+
+            connection.execute("BEGIN IMMEDIATE")
+
+            try:
+
+                application_id = connection.execute(
+                    "PRAGMA application_id"
+                ).fetchone()[0]
+
+                if application_id != self.application_id:
+
+                    raise RuntimeError(
+                        "Invalid database application ID. "
+                        f"Expected: {self.application_id}. "
+                        f"Found: {application_id}"
+                    )
+
+                version = connection.execute(
+                    "PRAGMA user_version"
+                ).fetchone()[0]
+
+                if version == self.schema_version:
+
+                    self._validate_connection(connection)
+
+                    connection.commit()
+
+                    return False
+
+                if version != 1:
+
+                    raise RuntimeError(
+                        "Unsupported database schema version. "
+                        f"Expected: 1 or {self.schema_version}. "
+                        f"Found: {version}"
+                    )
+
+                tables = self._get_tables(connection)
+
+                missing_tables = (
+                    memory.REQUIRED_TABLES_V1 - tables
+                )
+
+                if missing_tables:
+
+                    raise RuntimeError(
+                        "Incompatible database schema. "
+                        "Missing tables: "
+                        f"{', '.join(sorted(missing_tables))}"
+                    )
+
+                self._validate_metadata(connection)
+
+                connection.execute(
+                    memory.MIGRATION_1_TO_2_SQL
+                )
+
+                connection.execute(
+                    "PRAGMA user_version = 2"
+                )
+
+                self._validate_connection(connection)
+
+                violations = connection.execute(
+                    "PRAGMA foreign_key_check"
+                ).fetchall()
+
+                if violations:
+
+                    raise RuntimeError(
+                        "Foreign key violations after migration"
+                    )
+
+                connection.commit()
+
+                return True
+
+            except Exception:
+
+                connection.rollback()
+
+                raise
 
     def _initialize_metadata(
         self,

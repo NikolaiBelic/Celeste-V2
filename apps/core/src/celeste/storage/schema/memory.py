@@ -1,9 +1,9 @@
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 APPLICATION_ID = 0x43454C4D
 
 
-REQUIRED_TABLES = frozenset({
+REQUIRED_TABLES_V1 = frozenset({
     "memory_metadata",
     "episodic_messages",
     "episodic_embeddings",
@@ -15,7 +15,7 @@ REQUIRED_TABLES = frozenset({
 })
 
 
-SCHEMA_SQL = """
+SCHEMA_SQL_V1 = """
     -- ==========================================
     -- MEMORY METADATA
     -- ==========================================
@@ -282,3 +282,42 @@ SCHEMA_SQL = """
         );
     END;
 """
+
+MIGRATION_1_TO_2_SQL = """
+    CREATE TABLE semantic_learning_results (
+        episodic_messages_id INTEGER PRIMARY KEY,
+        semantic_observations_id INTEGER UNIQUE,
+
+        outcome TEXT NOT NULL
+            CHECK (
+                outcome IN ('LEARNED', 'SKIPPED')
+            ),
+
+        processed_at TEXT NOT NULL,
+
+        CHECK (
+            outcome <> 'SKIPPED'
+            OR semantic_observations_id IS NULL
+        ),
+
+        FOREIGN KEY (episodic_messages_id)
+            REFERENCES episodic_messages(id)
+            ON DELETE CASCADE,
+
+        FOREIGN KEY (semantic_observations_id)
+            REFERENCES semantic_observations(id)
+            ON DELETE SET NULL
+    );
+"""
+
+
+REQUIRED_TABLES = REQUIRED_TABLES_V1 | {
+    "semantic_learning_results",
+}
+
+
+SCHEMA_SQL = (
+    SCHEMA_SQL_V1
+    + "\n"
+    + MIGRATION_1_TO_2_SQL
+)

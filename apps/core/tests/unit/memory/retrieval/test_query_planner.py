@@ -232,3 +232,59 @@ async def test_provider_failure_falls_back():
     assert plan.query == original
     assert plan.date_from is None
     assert plan.date_to is None
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "opening",
+    ["```json", "```JSON", "```"],
+)
+async def test_planner_accepts_markdown_json(opening):
+
+    from datetime import datetime
+    from celeste.providers.fake import FakeLLMProvider
+
+    response = (
+        opening + "\n"
+        '{"query": "actividades de ayer", '
+        '"temporal_expression": "ayer"}\n'
+        "```"
+    )
+
+    planner = QueryPlanner(
+        FakeLLMProvider(response=response)
+    )
+
+    plan = await planner.plan(
+        "Que hice ayer?",
+        reference=datetime(2026, 12, 18, 12, 0),
+    )
+
+    assert plan.query == "actividades de ayer"
+    assert plan.temporal_expression == "ayer"
+    assert plan.date_from == "2026-12-17"
+    assert plan.date_to == "2026-12-18"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        'Aqui tienes el resultado:\n{"query": "inventado"}',
+        '```json\n{"query": "inventado"}',
+        '```json\n{"query": "inventado"}\n```\nExplicacion',
+    ],
+)
+async def test_planner_rejects_malformed_wrappers(
+    response,
+):
+
+    from celeste.providers.fake import FakeLLMProvider
+
+    planner = QueryPlanner(
+        FakeLLMProvider(response=response)
+    )
+
+    plan = await planner.plan("Consulta original")
+
+    assert plan.query == "Consulta original"
+    assert plan.temporal_expression is None

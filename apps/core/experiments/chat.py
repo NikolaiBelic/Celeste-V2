@@ -26,6 +26,18 @@ from celeste.memory.retrieval.planner import QueryPlanner
 from celeste.memory.episodic.text_search import TextSearch
 from celeste.memory.episodic.hybrid_search import HybridSearch
 
+from celeste.memory.semantic.repository import SemanticRepository
+from celeste.memory.semantic.evidence_repository import EvidenceRepository
+from celeste.memory.semantic.embedding_repository import SemanticEmbeddingRepository
+from celeste.memory.semantic.vector_search import SemanticVectorSearch
+from celeste.memory.semantic.text_search import SemanticTextSearch
+from celeste.memory.semantic.hybrid_search import SemanticHybridSearch
+from celeste.memory.semantic.recall import SemanticRecall
+from celeste.memory.semantic.extractor import SemanticExtractor
+from celeste.memory.semantic.indexer import SemanticIndexer
+from celeste.memory.semantic.learning_repository import LearningRepository
+from celeste.memory.semantic.learning import LearningService
+
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 
 
@@ -84,6 +96,7 @@ def build_assistant(
     memory_manager: MemoryManager,
     provider: LLMProvider,
     embeddings: OllamaEmbeddingProvider,
+    learning_provider: LLMProvider | None = None,
 ) -> Celeste:
 
     database = memory_manager.for_user(user.id)
@@ -131,12 +144,51 @@ def build_assistant(
         embedding_repository,
     )
 
+    semantic_repository = SemanticRepository(database)
+
+    semantic_embedding_repository = SemanticEmbeddingRepository(
+        database
+    )
+
+    semantic_evidence = EvidenceRepository(database)
+
+    semantic_search = SemanticHybridSearch(
+        SemanticVectorSearch(database),
+        SemanticTextSearch(database),
+    )
+
+    semantic_memory = SemanticRecall(
+        embeddings,
+        semantic_search,
+        semantic_evidence,
+    )
+
+    learning = None
+
+    if learning_provider is not None:
+
+        semantic_indexer = SemanticIndexer(
+            embeddings,
+            semantic_embedding_repository,
+        )
+
+        learning = LearningService(
+            episodic=repository,
+            semantic=semantic_repository,
+            learning=LearningRepository(database),
+            extractor=SemanticExtractor(learning_provider),
+            indexer=semantic_indexer,
+        )
+
     return Celeste(
         provider=provider,
         repository=repository,
         memory=memory,
         indexer=indexer,
         memory_limit=5,
+        semantic_memory=semantic_memory,
+        semantic_memory_limit=5,
+        learning=learning,
     )
 
 
@@ -236,7 +288,24 @@ async def main():
 
         active_user = select_user(user_repository)
 
-    provider = create_provider()
+    provider = create_provider(
+        "ollama",
+        model="gemma4:12b",
+        think=False,
+        temperature=0.7,
+        num_ctx=4096,
+        keep_alive="10m",
+    )
+
+    learning_provider = create_provider(
+        "ollama",
+        model="gemma4:12b",
+        think=False,
+        temperature=0,
+        num_ctx=4096,
+        num_predict=2048,
+        keep_alive="10m",
+    )
 
     embeddings = OllamaEmbeddingProvider()
 
@@ -245,6 +314,7 @@ async def main():
         memory_manager,
         provider,
         embeddings,
+        learning_provider=learning_provider,
     )
 
     show_active_user(active_user, celeste)
@@ -263,6 +333,7 @@ async def main():
             continue
 
         if message == "/exit":
+            await celeste.flush_learning()
             break
 
         if message == "/users":
@@ -304,6 +375,8 @@ async def main():
 
         if message == "/switch":
 
+            await celeste.flush_learning()
+
             try:
 
                 selected_user = select_user(
@@ -315,6 +388,7 @@ async def main():
                     memory_manager,
                     provider,
                     embeddings,
+                    learning_provider=learning_provider,
                 )
 
             except (
@@ -364,7 +438,9 @@ async def main():
         elapsed = perf_counter() - start
 
         print(f"\nCeleste: {response}")
-        print(f"\n[{elapsed:.3f} s]")
+        print(f"\n[Response: {elapsed:.3f} s]", flush=True)
+
+        await celeste.flush_learning()
 
 
 if __name__ == "__main__":

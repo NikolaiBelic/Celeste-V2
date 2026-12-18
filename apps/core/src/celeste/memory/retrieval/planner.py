@@ -56,6 +56,31 @@ Usuario: ¿Cómo se llama mi perro?
 """
 
 
+def parse_plan_response(response: str) -> dict:
+
+    response = response.strip()
+
+    lines = response.splitlines()
+
+    if (
+        len(lines) >= 3
+        and lines[0].strip().casefold() in ("```json", "```")
+        and lines[-1].strip() == "```"
+    ):
+
+        response = "\n".join(lines[1:-1])
+
+    data = json.loads(response)
+
+    if not isinstance(data, dict):
+
+        raise ValueError(
+            "Query plan must be a JSON object"
+        )
+
+    return data
+
+
 @dataclass(frozen=True)
 class QueryPlan:
 
@@ -107,10 +132,7 @@ class QueryPlanner:
                 },
             ])
 
-            data = json.loads(response)
-
-            if not isinstance(data, dict):
-                return fallback
+            data = parse_plan_response(response)
 
             rewritten = data.get("query")
 
