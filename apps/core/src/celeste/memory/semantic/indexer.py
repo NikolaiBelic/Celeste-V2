@@ -1,10 +1,11 @@
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
+from celeste.embeddings.indexer import EmbeddingIndexerBase
 from celeste.memory.semantic.embedding_repository import (
     SemanticEmbeddingRepository,
 )
 
 
-class SemanticIndexer:
+class SemanticIndexer(EmbeddingIndexerBase):
 
     def __init__(
         self,
@@ -12,8 +13,10 @@ class SemanticIndexer:
         repository: SemanticEmbeddingRepository,
     ) -> None:
 
-        self.embeddings = embeddings
-        self.repository = repository
+        super().__init__(
+            embeddings,
+            repository,
+        )
 
     async def index(
         self,
@@ -27,27 +30,7 @@ class SemanticIndexer:
                 "Observation content cannot be empty"
             )
 
-        existing = self.repository.get(
+        await self._index(
             observation_id,
-            self.embeddings.model,
-        )
-
-        if existing is not None:
-
-            return
-
-        vectors = await self.embeddings.embed(
-            [content]
-        )
-
-        if len(vectors) != 1:
-
-            raise RuntimeError(
-                "Unexpected number of embeddings"
-            )
-
-        self.repository.save(
-            observation_id,
-            self.embeddings.model,
-            vectors[0],
+            content,
         )

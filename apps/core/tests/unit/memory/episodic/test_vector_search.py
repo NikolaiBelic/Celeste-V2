@@ -168,7 +168,7 @@ def test_foreign_vectors_are_not_scored(
 ):
 
     with patch(
-        "celeste.memory.episodic.vector_search.cosine_similarity_batch",
+        "celeste.memory.retrieval.vector_search.cosine_similarity_batch",
         wraps=cosine_similarity_batch,
     ) as similarity:
 
@@ -451,7 +451,7 @@ def test_batch_search_matches_scalar_search(
 ):
 
     monkeypatch.setattr(
-        "celeste.memory.episodic.vector_search.BATCH_SIZE",
+        "celeste.memory.retrieval.vector_search.BATCH_SIZE",
         batch_size,
     )
 
@@ -588,7 +588,7 @@ def test_score_ties_across_batches(
 ):
 
     monkeypatch.setattr(
-        "celeste.memory.episodic.vector_search.BATCH_SIZE",
+        "celeste.memory.retrieval.vector_search.BATCH_SIZE",
         2,
     )
 

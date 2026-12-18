@@ -3,6 +3,7 @@ import json
 import logging
 
 from celeste.providers import LLMProvider, Message
+from celeste.embeddings.query import QueryEmbedding
 from celeste.memory.episodic.repository import EpisodicRepository
 from celeste.memory.episodic.recall import MemoryRecall
 from celeste.memory.episodic.indexer import MemoryIndexer
@@ -82,16 +83,23 @@ class Celeste:
     async def _recall_semantic(
         self,
         query: str,
+        query_embedding: QueryEmbedding | None = None,
     ) -> Message | None:
 
         if self.semantic_memory is None:
             return None
+
+        recall_options = {}
+
+        if query_embedding is not None:
+            recall_options["query_embedding"] = query_embedding
 
         try:
 
             observations = await self.semantic_memory.recall(
                 query,
                 limit=self.semantic_memory_limit,
+                **recall_options,
             )
 
         except ValueError:
@@ -225,6 +233,22 @@ class Celeste:
 
         messages: list[Message] = []
 
+        query_embedding = None
+        recall_options = {}
+
+        if (
+            self.memory is not None
+            and self.semantic_memory is not None
+            and self.memory.embeddings is self.semantic_memory.embeddings
+        ):
+
+            query_embedding = QueryEmbedding(
+                self.memory.embeddings,
+                message,
+            )
+
+            recall_options["query_embedding"] = query_embedding
+
         if self.memory is not None:
 
             try:
@@ -232,6 +256,7 @@ class Celeste:
                 memories = await self.memory.recall(
                     message,
                     limit=self.memory_limit,
+                    **recall_options,
                 )
 
             except ValueError:
@@ -316,7 +341,10 @@ class Celeste:
                     ),
                 })
 
-        semantic_context = await self._recall_semantic(message)
+        semantic_context = await self._recall_semantic(
+            message,
+            query_embedding=query_embedding,
+        )
 
         if semantic_context is not None:
             messages.append(semantic_context)

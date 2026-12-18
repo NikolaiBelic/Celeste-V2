@@ -1,6 +1,7 @@
 import logging
 
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
+from celeste.embeddings.query import QueryEmbedding
 from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.hybrid_search import HybridSearch
 from celeste.memory.retrieval.planner import QueryPlanner
@@ -98,6 +99,8 @@ class MemoryRecall:
         self,
         query: str,
         limit: int = 3,
+        *,
+        query_embedding: QueryEmbedding | None = None,
     ) -> list[dict]:
 
         if not query.strip():
@@ -115,9 +118,20 @@ class MemoryRecall:
             date_from = plan.date_from
             date_to = plan.date_to
 
-        vectors = await self.embeddings.embed(
-            [query]
-        )
+        if query_embedding is not None:
+
+            vectors = [
+                await query_embedding.resolve(
+                    self.embeddings,
+                    query,
+                )
+            ]
+
+        else:
+
+            vectors = await self.embeddings.embed(
+                [query]
+            )
 
         temporal_filters = {}
 

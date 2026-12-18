@@ -854,3 +854,77 @@ async def test_next_turn_waits_for_previous_learning(
         "response",
         "learning",
     ]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "shared_provider",
+    [True, False],
+)
+async def test_celeste_query_embedding_reuse(
+    repository,
+    shared_provider,
+):
+
+    from celeste.memory.episodic.recall import MemoryRecall
+    from celeste.memory.episodic.vector_search import VectorSearch
+
+    from celeste.memory.semantic.recall import SemanticRecall
+    from celeste.memory.semantic.vector_search import SemanticVectorSearch
+    from celeste.memory.semantic.text_search import SemanticTextSearch
+    from celeste.memory.semantic.hybrid_search import SemanticHybridSearch
+    from celeste.memory.semantic.evidence_repository import EvidenceRepository
+
+    database = repository.database
+
+    embeddings = Mock()
+    embeddings.model = "bge-m3"
+    embeddings.embed = AsyncMock(
+        return_value=[[1.0, 0.0]]
+    )
+
+    semantic_embeddings = embeddings
+
+    if not shared_provider:
+
+        semantic_embeddings = Mock()
+        semantic_embeddings.model = "bge-m3"
+        semantic_embeddings.embed = AsyncMock(
+            return_value=[[1.0, 0.0]]
+        )
+
+    episodic = MemoryRecall(
+        embeddings,
+        VectorSearch(database),
+    )
+
+    semantic = SemanticRecall(
+        semantic_embeddings,
+        SemanticHybridSearch(
+            SemanticVectorSearch(database),
+            SemanticTextSearch(database),
+        ),
+        EvidenceRepository(database),
+    )
+
+    celeste = Celeste(
+        FakeLLMProvider(response="Entendido."),
+        repository,
+        memory=episodic,
+        semantic_memory=semantic,
+    )
+
+    await celeste.respond("Kenya")
+
+    embeddings.embed.assert_awaited_once_with(
+        ["Kenya"]
+    )
+
+    semantic_embeddings.embed.assert_awaited_once_with(
+        ["Kenya"]
+    )
+
+    # A new turn must generate a new embedding.
+    await celeste.respond("Kenya")
+
+    assert embeddings.embed.await_count == 2
+    assert semantic_embeddings.embed.await_count == 2

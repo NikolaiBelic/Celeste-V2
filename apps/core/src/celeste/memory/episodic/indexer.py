@@ -1,8 +1,9 @@
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
+from celeste.embeddings.indexer import EmbeddingIndexerBase
 from celeste.memory.episodic.embedding_repository import EmbeddingRepository
 
 
-class MemoryIndexer:
+class MemoryIndexer(EmbeddingIndexerBase):
 
     def __init__(
         self,
@@ -10,8 +11,10 @@ class MemoryIndexer:
         repository: EmbeddingRepository,
     ) -> None:
 
-        self.embeddings = embeddings
-        self.repository = repository
+        super().__init__(
+            embeddings,
+            repository,
+        )
 
     async def index(
         self,
@@ -20,27 +23,10 @@ class MemoryIndexer:
     ) -> None:
 
         if not content.strip():
+
             return
 
-        existing = self.repository.get(
+        await self._index(
             message_id,
-            self.embeddings.model,
-        )
-
-        if existing is not None:
-            return
-
-        vectors = await self.embeddings.embed(
-            [content]
-        )
-
-        if len(vectors) != 1:
-            raise RuntimeError(
-                "Unexpected number of embeddings"
-            )
-
-        self.repository.save(
-            message_id,
-            self.embeddings.model,
-            vectors[0],
+            content,
         )

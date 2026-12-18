@@ -1,4 +1,5 @@
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
+from celeste.embeddings.query import QueryEmbedding
 from celeste.memory.semantic.hybrid_search import SemanticHybridSearch
 from celeste.memory.semantic.evidence_repository import EvidenceRepository
 
@@ -39,6 +40,8 @@ class SemanticRecall:
         self,
         query: str,
         limit: int = 5,
+        *,
+        query_embedding: QueryEmbedding | None = None,
     ) -> list[dict]:
 
         if limit <= 0:
@@ -51,9 +54,20 @@ class SemanticRecall:
 
         self._validate_components()
 
-        vectors = await self.embeddings.embed(
-            [query]
-        )
+        if query_embedding is not None:
+
+            vectors = [
+                await query_embedding.resolve(
+                    self.embeddings,
+                    query,
+                )
+            ]
+
+        else:
+
+            vectors = await self.embeddings.embed(
+                [query]
+            )
 
         if len(vectors) != 1 or not vectors[0]:
             raise RuntimeError(

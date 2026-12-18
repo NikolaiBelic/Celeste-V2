@@ -1,8 +1,9 @@
+from celeste.memory.retrieval.hybrid_search import HybridSearchBase
 from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.text_search import TextSearch
 
 
-class HybridSearch:
+class HybridSearch(HybridSearchBase):
 
     def __init__(
         self,
@@ -11,104 +12,10 @@ class HybridSearch:
         rank_constant: int = 60,
     ) -> None:
 
-        if rank_constant <= 0:
-            raise ValueError(
-                "Rank constant must be positive"
-            )
-
-        vector_database = vector_search.database
-        text_database = text_search.database
-
-        if (
-            vector_database.user_id != text_database.user_id
-            or vector_database.path != text_database.path
-        ):
-            raise ValueError(
-                "Search components must use "
-                "the same memory database"
-            )
-
-        self.database = vector_database
-        self.vector_search = vector_search
-        self.text_search = text_search
-        self.rank_constant = rank_constant
-
-    def search(
-        self,
-        query: str,
-        vector: list[float],
-        model: str,
-        limit: int = 5,
-        date_from: str | None = None,
-        date_to: str | None = None,
-    ) -> list[dict]:
-
-        if limit <= 0:
-            raise ValueError(
-                "Search limit must be positive"
-            )
-
-        candidate_limit = limit * 3
-
-        temporal_filters = {}
-
-        if date_from is not None:
-            temporal_filters["date_from"] = date_from
-
-        if date_to is not None:
-            temporal_filters["date_to"] = date_to
-
-        vector_results = self.vector_search.search(
-            vector,
-            model=model,
-            limit=candidate_limit,
-            **temporal_filters,
+        super().__init__(
+            vector_search,
+            text_search,
+            rank_constant,
+            result_id_key="message_id",
+            result_label="a message",
         )
-
-        text_results = self.text_search.search(
-            query,
-            limit=candidate_limit,
-            **temporal_filters,
-        )
-
-        combined = {}
-
-        for results in (
-            vector_results,
-            text_results,
-        ):
-
-            for rank, result in enumerate(
-                results,
-                start=1,
-            ):
-
-                if result["users_id"] != self.database.user_id:
-                    raise RuntimeError(
-                        "Search returned a message "
-                        "belonging to another user"
-                    )
-
-                message_id = result["message_id"]
-
-                if message_id not in combined:
-
-                    combined[message_id] = {
-                        **result,
-                        "score": 0.0,
-                    }
-
-                combined[message_id]["score"] += (
-                    1 / (self.rank_constant + rank)
-                )
-
-        ranked_results = sorted(
-            combined.values(),
-            key=lambda result: (
-                result["score"],
-                result["message_id"],
-            ),
-            reverse=True,
-        )
-
-        return ranked_results[:limit]

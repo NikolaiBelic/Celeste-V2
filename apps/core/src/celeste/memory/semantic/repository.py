@@ -88,7 +88,7 @@ class SemanticRepository:
                     content,
                     evidence_message_ids,
                 )
-            
+
     def get_observation(
         self,
         observation_id: int,
