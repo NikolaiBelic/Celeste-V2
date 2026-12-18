@@ -101,6 +101,23 @@ impl CoreProcess {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, IpcError> {
+        self.request_with_wait(method, params, Some(timeout))
+    }
+
+    pub fn request_until_response(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, IpcError> {
+        self.request_with_wait(method, params, None)
+    }
+
+    fn request_with_wait(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Option<Duration>,
+    ) -> Result<Value, IpcError> {
         let result = self.request_inner(method, params, timeout);
 
         match &result {
@@ -115,7 +132,7 @@ impl CoreProcess {
         &mut self,
         method: &str,
         params: Value,
-        timeout: Duration,
+        timeout: Option<Duration>,
     ) -> Result<Value, IpcError> {
         let request_id = self.next_request_id.to_string();
 
@@ -139,7 +156,16 @@ impl CoreProcess {
             .and_then(|_| stdin.flush())
             .map_err(|error| IpcError::Transport(error.to_string()))?;
 
-        let response = match self.responses.recv_timeout(timeout) {
+        let received = match timeout {
+            Some(timeout) => self.responses.recv_timeout(timeout),
+
+            None => self
+                .responses
+                .recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+        };
+
+        let response = match received {
             Ok(Ok(line)) => line,
 
             Ok(Err(error)) => {
@@ -191,9 +217,31 @@ impl CoreProcess {
     }
 
     pub fn shutdown(&mut self, timeout: Duration) -> Result<(), IpcError> {
-        let deadline = Instant::now() + timeout;
+        self.shutdown_with_wait(Some(timeout))
+    }
 
-        let response = self.request("system.shutdown", json!({}), timeout);
+    pub fn shutdown_gracefully(&mut self) -> Result<(), IpcError> {
+        self.shutdown_with_wait(None)
+    }
+
+    fn shutdown_with_wait(&mut self, timeout: Option<Duration>) -> Result<(), IpcError> {
+        if let Some(status) = self
+            .child
+            .try_wait()
+            .map_err(|error| IpcError::Transport(error.to_string()))?
+        {
+            self.stdin.take();
+
+            if !status.success() {
+                eprintln!("[Celeste] Python had already exited: {status}");
+            }
+
+            return Ok(());
+        }
+
+        let deadline = timeout.map(|duration| Instant::now() + duration);
+
+        let response = self.request_with_wait("system.shutdown", json!({}), timeout);
 
         match response {
             Ok(result) if result.get("status").and_then(Value::as_str) == Some("shutting_down") => {
@@ -206,7 +254,9 @@ impl CoreProcess {
             }
 
             Err(error) => {
-                self.force_stop();
+                if timeout.is_some() {
+                    self.force_stop();
+                }
 
                 return Err(error);
             }
@@ -229,13 +279,11 @@ impl CoreProcess {
                 Ok(None) => {}
 
                 Err(error) => {
-                    self.force_stop();
-
                     return Err(IpcError::Transport(error.to_string()));
                 }
             }
 
-            if Instant::now() >= deadline {
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 self.force_stop();
 
                 return Err(IpcError::Timeout);
@@ -368,6 +416,51 @@ mod tests {
         let result = core.request("system.health", json!({}), Duration::from_millis(500));
 
         assert_eq!(result, Err(IpcError::Timeout));
+
+        assert!(core.child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn waits_for_response_without_ipc_timeout() {
+        let mut core = start_script(
+            "import json, time; request = json.loads(input()); time.sleep(0.2); print(json.dumps({'id': request['id'], 'result': {'status': 'ok'}}), flush=True)"
+        );
+
+        let result = core.request_until_response("test.slow", json!({})).unwrap();
+
+        assert_eq!(result, json!({"status": "ok"}));
+    }
+
+    #[test]
+    fn graceful_shutdown_waits_for_process_exit() {
+        let mut core = start_script(
+            "import json, time; request = json.loads(input()); time.sleep(0.2); print(json.dumps({'id': request['id'], 'result': {'status': 'shutting_down'}}), flush=True); time.sleep(0.2)"
+        );
+
+        core.shutdown_gracefully().unwrap();
+
+        assert!(core.child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn graceful_shutdown_can_retry_remote_failure() {
+        let mut core = start_script(
+            "import json; request = json.loads(input()); print(json.dumps({'id': request['id'], 'error': {'code': 'CLOSE_FAILED', 'message': 'Close failed'}}), flush=True); request = json.loads(input()); print(json.dumps({'id': request['id'], 'result': {'status': 'shutting_down'}}), flush=True)"
+        );
+
+        let result = core.shutdown_gracefully();
+
+        assert_eq!(
+            result,
+            Err(IpcError::Remote {
+                code: "CLOSE_FAILED".into(),
+                message: "Close failed".into(),
+            })
+        );
+
+        assert!(core.child.try_wait().unwrap().is_none());
+
+        core.shutdown_gracefully().unwrap();
 
         assert!(core.child.try_wait().unwrap().is_some());
     }
