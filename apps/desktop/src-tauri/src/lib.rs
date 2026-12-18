@@ -1,8 +1,9 @@
 mod ipc;
 
 use ipc::CoreProcess;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use std::io;
 use std::path::PathBuf;
@@ -15,10 +16,43 @@ type CoreState = Mutex<Option<CoreProcess>>;
 
 const IPC_TIMEOUT: Duration = Duration::from_secs(5);
 
+const APPLICATION_TIMEOUT: Duration = Duration::from_secs(60);
+
 #[derive(Debug, Serialize, Deserialize)]
 struct CoreHealth {
     status: String,
     protocol_version: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct UserSummary {
+    id: String,
+    display_name: String,
+    is_admin: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum SetupState {
+    InitialSetupRequired,
+    AdminRecoveryRequired,
+    Ready,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ApplicationStatus {
+    setup_state: SetupState,
+    active_user: Option<UserSummary>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct UsersResponse {
+    users: Vec<UserSummary>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct UserResponse {
+    user: UserSummary,
 }
 
 fn resolve_core_dir() -> io::Result<PathBuf> {
@@ -35,6 +69,14 @@ fn resolve_core_dir() -> io::Result<PathBuf> {
     ))
 }
 
+fn validate_core_health(health: CoreHealth) -> Result<CoreHealth, String> {
+    if health.status != "ok" || health.protocol_version != 1 {
+        return Err("Unsupported or invalid IPC protocol".into());
+    }
+
+    Ok(health)
+}
+
 fn read_core_health(core: &mut CoreProcess) -> Result<CoreHealth, String> {
     let response = core
         .request("system.health", json!({}), IPC_TIMEOUT)
@@ -43,15 +85,18 @@ fn read_core_health(core: &mut CoreProcess) -> Result<CoreHealth, String> {
     let health: CoreHealth = serde_json::from_value(response)
         .map_err(|error| format!("Invalid core health response: {error}"))?;
 
-    if health.status != "ok" || health.protocol_version != 1 {
-        return Err("Unsupported or invalid IPC protocol".into());
-    }
-
-    Ok(health)
+    validate_core_health(health)
 }
 
-#[tauri::command]
-async fn core_health(app: AppHandle) -> Result<CoreHealth, String> {
+async fn request_core<T>(
+    app: AppHandle,
+    method: &'static str,
+    params: Value,
+    timeout: Duration,
+) -> Result<T, String>
+where
+    T: DeserializeOwned + Send + 'static,
+{
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<CoreState>();
 
@@ -63,10 +108,73 @@ async fn core_health(app: AppHandle) -> Result<CoreHealth, String> {
             .as_mut()
             .ok_or_else(|| "Python core is not running".to_string())?;
 
-        read_core_health(core)
+        let response = core
+            .request(method, params, timeout)
+            .map_err(|error| format!("Core request failed: {error:?}"))?;
+
+        serde_json::from_value(response).map_err(|error| format!("Invalid core response: {error}"))
     })
     .await
-    .map_err(|error| format!("Core health task failed: {error}"))?
+    .map_err(|error| format!("Core request task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn core_health(app: AppHandle) -> Result<CoreHealth, String> {
+    let health = request_core(app, "system.health", json!({}), IPC_TIMEOUT).await?;
+
+    validate_core_health(health)
+}
+
+#[tauri::command]
+async fn application_status(app: AppHandle) -> Result<ApplicationStatus, String> {
+    request_core(app, "application.status", json!({}), APPLICATION_TIMEOUT).await
+}
+
+#[tauri::command]
+async fn users_list(app: AppHandle) -> Result<UsersResponse, String> {
+    request_core(app, "users.list", json!({}), APPLICATION_TIMEOUT).await
+}
+
+#[tauri::command]
+async fn users_select(app: AppHandle, user_id: String) -> Result<UserResponse, String> {
+    request_core(
+        app,
+        "users.select",
+        json!({
+            "user_id": user_id,
+        }),
+        APPLICATION_TIMEOUT,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn users_register_initial_admin(
+    app: AppHandle,
+    display_name: String,
+) -> Result<UserResponse, String> {
+    request_core(
+        app,
+        "users.register_initial_admin",
+        json!({
+            "display_name": display_name,
+        }),
+        APPLICATION_TIMEOUT,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn users_register(app: AppHandle, display_name: String) -> Result<UserResponse, String> {
+    request_core(
+        app,
+        "users.register",
+        json!({
+            "display_name": display_name,
+        }),
+        APPLICATION_TIMEOUT,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -90,11 +198,33 @@ pub fn run() {
 
             eprintln!("[Celeste] Core ready: {:?}", health);
 
+            let response = core
+                .request("application.status", json!({}), APPLICATION_TIMEOUT)
+                .map_err(|error| {
+                    io::Error::other(format!("Application status check failed: {error:?}"))
+                })?;
+
+            let status: ApplicationStatus =
+                serde_json::from_value(response).map_err(io::Error::other)?;
+
+            eprintln!(
+                "[Celeste] Application setup state: {:?}",
+                status.setup_state
+            );
+
             app.manage(CoreState::new(Some(core)));
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet, core_health])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            core_health,
+            application_status,
+            users_list,
+            users_select,
+            users_register_initial_admin,
+            users_register,
+        ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
@@ -123,4 +253,41 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    #[test]
+    fn deserializes_application_status_with_active_user() {
+        let status: ApplicationStatus = serde_json::from_value(json!({
+            "setup_state": "ready",
+            "active_user": {
+                "id": "test-user",
+                "display_name": "Nico",
+                "is_admin": true,
+            },
+        }))
+        .unwrap();
+
+        assert_eq!(status.setup_state, SetupState::Ready);
+
+        let user = status.active_user.unwrap();
+
+        assert_eq!(user.id, "test-user");
+        assert_eq!(user.display_name, "Nico");
+        assert!(user.is_admin);
+    }
+
+    #[test]
+    fn rejects_unknown_application_setup_state() {
+        let result = serde_json::from_value::<ApplicationStatus>(json!({
+            "setup_state": "unknown",
+            "active_user": null,
+        }));
+
+        assert!(result.is_err());
+    }
 }

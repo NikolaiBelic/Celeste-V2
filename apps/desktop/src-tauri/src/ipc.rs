@@ -24,6 +24,10 @@ pub struct CoreProcess {
 
 impl CoreProcess {
     pub fn start(core_dir: &Path) -> Result<Self, IpcError> {
+        Self::start_module(core_dir, "celeste.ipc.desktop")
+    }
+
+    fn start_module(core_dir: &Path, module: &str) -> Result<Self, IpcError> {
         let core_dir = core_dir
             .canonicalize()
             .map_err(|error| IpcError::Transport(error.to_string()))?;
@@ -36,10 +40,7 @@ impl CoreProcess {
 
         let mut command = Command::new(python);
 
-        command
-            .current_dir(&core_dir)
-            .arg("-m")
-            .arg("celeste.ipc.server");
+        command.current_dir(&core_dir).arg("-m").arg(module);
 
         Self::spawn(command)
     }
@@ -276,7 +277,8 @@ mod tests {
     }
 
     fn start_core() -> CoreProcess {
-        CoreProcess::start(&core_dir()).expect("Could not start Celeste Core")
+        CoreProcess::start_module(&core_dir(), "celeste.ipc.server")
+            .expect("Could not start Celeste Core")
     }
 
     fn start_script(script: &str) -> CoreProcess {
