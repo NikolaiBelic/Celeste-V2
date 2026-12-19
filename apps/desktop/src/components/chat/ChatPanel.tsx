@@ -14,6 +14,7 @@ import type {
 } from "../../ipc/application";
 
 import "./ChatPanel.css";
+import { MarkdownContent } from "../markdown/MarkdownContent";
 
 
 type ChatPanelProps = {
@@ -141,7 +142,17 @@ export function ChatPanel({
                 : "Celeste"}
             </span>
 
-            <p>{message.content}</p>
+            <div className="chat-message-content">
+
+              {message.role === "assistant" ? (
+                <MarkdownContent content={message.content} />
+              ) : (
+                <p className="chat-plain-text">
+                  {message.content}
+                </p>
+              )}
+
+            </div>
 
           </article>
 
@@ -157,7 +168,11 @@ export function ChatPanel({
                 : user.display_name}
             </span>
 
-            <p>{state.pendingMessage}</p>
+            <div className="chat-message-content">
+              <p className="chat-plain-text">
+                {state.pendingMessage}
+              </p>
+            </div>
 
           </article>
 

@@ -68,8 +68,8 @@
   color: var(--celeste-accent);
 }
 
-.chat-message p {
-  margin: 0;
+.chat-message-content {
+  min-width: 0;
   padding: 0.75rem;
   border: 1px solid var(--border);
   border-radius: 0.4rem;
@@ -77,12 +77,16 @@
   color: rgba(255, 255, 255, 0.86);
   font-size: 0.78rem;
   line-height: 1.7;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.chat-message.user p {
+.chat-message.user .chat-message-content {
   background: rgba(255, 255, 255, 0.05);
+}
+
+.chat-plain-text {
+  margin: 0;
+  white-space: pre-wrap;
 }
 
 .chat-message.pending {
@@ -154,4 +158,9 @@
 .chat-panel textarea:focus-visible {
   outline: 1px solid var(--celeste-accent);
   outline-offset: 3px;
+}
+
+.chat-messages {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a #0a0a0a;
 }
