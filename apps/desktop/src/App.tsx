@@ -304,6 +304,7 @@ function App() {
               chat={chat}
               user={activeUser}
               disabled={lifecycle.isClosing}
+              isActive={debugOpen && debugTab === "chat"}
             />
 
           </div>

@@ -16,18 +16,18 @@ import type {
 import "./ChatPanel.css";
 import { MarkdownContent } from "../markdown/MarkdownContent";
 
-
 type ChatPanelProps = {
   chat: ChatController;
   user: UserSummary | null;
   disabled: boolean;
+  isActive: boolean;
 };
-
 
 export function ChatPanel({
   chat,
   user,
   disabled,
+  isActive,
 }: ChatPanelProps) {
 
   const [draft, setDraft] = useState("");
@@ -36,15 +36,18 @@ export function ChatPanel({
 
   const { state } = chat;
 
+useEffect(() => {
 
-  useEffect(() => {
+  if (!isActive) {
+    return;
+  }
 
-    bottomRef.current?.scrollIntoView({
-      block: "end",
-    });
+  bottomRef.current?.scrollIntoView({
+    block: "end",
+    inline: "nearest",
+  });
 
-  }, [state]);
-
+}, [state, isActive]);
 
   function handleSubmit(
     event: FormEvent<HTMLFormElement>,
