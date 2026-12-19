@@ -21,6 +21,12 @@ from celeste.users.models import User, UserSetupState
 from celeste.users.repository import UserRepository
 from celeste.users.service import UserService
 
+from celeste.memory.inspection.episodic import (
+    EpisodicInspector,
+    EpisodicInspectionPage,
+    MessageRole,
+)
+
 
 MAX_HISTORY_LIMIT = 200
 
@@ -236,6 +242,35 @@ class ApplicationRuntime:
                 ChatMessage(**message)
                 for message in messages
             ]
+
+    async def inspect_episodic_memory(
+        self,
+        expected_user_id: str,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        role: MessageRole | None = None,
+    ) -> EpisodicInspectionPage:
+
+        async with self._lock:
+
+            session = self._require_session(
+                expected_user_id
+            )
+
+            database = (
+                session.assistant.repository.database
+            )
+
+            inspector = EpisodicInspector(
+                database
+            )
+
+            return inspector.get_page(
+                limit=limit,
+                before_id=before_id,
+                role=role,
+            )
 
     async def respond(
         self,

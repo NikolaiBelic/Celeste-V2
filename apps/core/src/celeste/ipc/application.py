@@ -103,6 +103,9 @@ class ApplicationHandlers:
             "users.register": self.register_user,
             "chat.history": self.chat_history,
             "chat.respond": self.chat_respond,
+            "memory.episodic.list": (
+                self.list_episodic_memory
+            ),
         }
 
     async def status(
@@ -304,6 +307,62 @@ class ApplicationHandlers:
             "user_id": user_id,
             "response": response,
         }
+
+    async def list_episodic_memory(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "limit",
+            "before_id",
+            "role",
+        }:
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: "
+                "user_id, limit, before_id, role",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        try:
+
+            page = (
+                await self._runtime.inspect_episodic_memory(
+                    expected_user_id=user_id,
+                    limit=params["limit"],
+                    before_id=params["before_id"],
+                    role=params["role"],
+                )
+            )
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        except ValueError as error:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                str(error),
+            ) from error
+
+        return asdict(page)
 
 
 def create_application_server(
