@@ -2,7 +2,9 @@
 import json
 import logging
 
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
+
+from celeste.diagnostics.context import emit_trace
 from datetime import datetime
 
 from celeste.providers import LLMProvider
@@ -117,7 +119,28 @@ class QueryPlanner:
         )
 
         if not query.strip():
+
+            emit_trace(
+                "retrieval.plan.fallback",
+                {
+                    "reason": "empty_query",
+                    "plan": asdict(fallback),
+                },
+            )
+
             return fallback
+
+        emit_trace(
+            "retrieval.plan.started",
+            {
+                "query": query,
+                "reference": (
+                    reference.isoformat()
+                    if reference is not None
+                    else None
+                ),
+            },
+        )
 
         try:
 
@@ -168,7 +191,7 @@ class QueryPlanner:
 
             date_from, date_to = dates or (None, None)
 
-            return QueryPlan(
+            plan = QueryPlan(
                 original_query=query,
                 query=rewritten,
                 temporal_expression=temporal_expression,
@@ -176,7 +199,25 @@ class QueryPlanner:
                 date_to=date_to,
             )
 
-        except Exception:
+            emit_trace(
+                "retrieval.plan.completed",
+                {
+                    "plan": asdict(plan),
+                },
+            )
+
+            return plan
+
+        except Exception as error:
+
+            emit_trace(
+                "retrieval.plan.fallback",
+                {
+                    "reason": "planning_failed",
+                    "error_type": type(error).__name__,
+                    "plan": asdict(fallback),
+                },
+            )
 
             logger.exception("Query planning failed")
 

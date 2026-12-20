@@ -116,7 +116,14 @@ class Celeste:
         except ValueError:
             raise
 
-        except Exception:
+        except Exception as error:
+
+            emit_trace(
+                "retrieval.semantic.failed",
+                {
+                    "error_type": type(error).__name__,
+                },
+            )
 
             logger.exception(
                 "Semantic memory recall failed"
@@ -387,7 +394,14 @@ class Celeste:
             except ValueError:
                 raise
 
-            except Exception:
+            except Exception as error:
+
+                emit_trace(
+                    "retrieval.episodic.failed",
+                    {
+                        "error_type": type(error).__name__,
+                    },
+                )
 
                 logger.exception("Memory recall failed")
                 memories = []
@@ -404,11 +418,26 @@ class Celeste:
                 for stored in stored_messages
             }
 
-            memories = [
+            emitted_memories = [
                 memory
                 for memory in memories
                 if memory["message_id"] not in recent_ids
             ]
+
+            emit_trace(
+                "retrieval.context.final",
+                {
+                    "recent_ids": sorted(recent_ids),
+                    "discarded_recent_ids": [
+                        memory["message_id"]
+                        for memory in memories
+                        if memory["message_id"] in recent_ids
+                    ],
+                    "results": emitted_memories,
+                },
+            )
+
+            memories = emitted_memories
 
             logger.debug(
                 "Recovered %s memories | User=%s",

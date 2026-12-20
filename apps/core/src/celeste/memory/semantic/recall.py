@@ -1,3 +1,5 @@
+from celeste.diagnostics.context import get_user_trace
+
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 from celeste.embeddings.query import QueryEmbedding
 from celeste.memory.semantic.hybrid_search import SemanticHybridSearch
@@ -54,6 +56,21 @@ class SemanticRecall:
 
         self._validate_components()
 
+        trace = get_user_trace(
+            self.database.user_id
+        )
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.semantic.started",
+                {
+                    "query": query,
+                    "limit": limit,
+                    "model": self.embeddings.model,
+                },
+            )
+
         if query_embedding is not None:
 
             vectors = [
@@ -100,5 +117,12 @@ class SemanticRecall:
                 **result,
                 "evidence": evidence,
             })
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.semantic.completed",
+                {"observations": observations},
+            )
 
         return observations

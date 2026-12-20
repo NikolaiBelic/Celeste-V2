@@ -1,3 +1,5 @@
+from celeste.diagnostics.context import get_user_trace
+
 import logging
 
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
@@ -108,6 +110,12 @@ class MemoryRecall:
 
         self._validate_components()
 
+        trace = get_user_trace(
+            self.database.user_id
+        )
+
+        planned_query = query
+
         date_from = None
         date_to = None
 
@@ -117,6 +125,28 @@ class MemoryRecall:
 
             date_from = plan.date_from
             date_to = plan.date_to
+
+            if trace is not None:
+
+                planned_query = getattr(
+                    plan,
+                    "query",
+                    query,
+                )
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.episodic.started",
+                {
+                    "original_query": query,
+                    "planned_query": planned_query,
+                    "effective_query": query,
+                    "limit": limit,
+                    "date_from": date_from,
+                    "date_to": date_to,
+                },
+            )
 
         if query_embedding is not None:
 
@@ -198,13 +228,31 @@ class MemoryRecall:
             except ValueError:
                 raise
 
-            except Exception:
+            except Exception as error:
+
+                if trace is not None:
+
+                    trace.emit(
+                        "retrieval.context.failed",
+                        {
+                            "error_type": type(error).__name__,
+                        },
+                    )
 
                 logger.exception(
                     "Memory context expansion failed"
                 )
 
-        return sorted(
+        recalled = sorted(
             results,
             key=lambda result: result["message_id"],
         )
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.episodic.completed",
+                {"results": recalled},
+            )
+
+        return recalled

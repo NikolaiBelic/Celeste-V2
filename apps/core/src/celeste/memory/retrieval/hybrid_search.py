@@ -1,3 +1,7 @@
+from uuid import uuid4
+from celeste.diagnostics.context import get_user_trace
+
+
 class HybridSearchBase:
 
     def __init__(
@@ -51,6 +55,29 @@ class HybridSearchBase:
             )
 
         candidate_limit = limit * 3
+
+        trace = get_user_trace(
+            self.database.user_id
+        )
+
+        search_id = str(uuid4()) if trace else None
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.hybrid.started",
+                {
+                    "search_id": search_id,
+                    "source": self.result_id_key,
+                    "query": query,
+                    "model": model,
+                    "limit": limit,
+                    "candidate_limit": candidate_limit,
+                    "rank_constant": self.rank_constant,
+                    "date_from": date_from,
+                    "date_to": date_to,
+                },
+            )
 
         temporal_filters = {}
 
@@ -116,4 +143,41 @@ class HybridSearchBase:
             reverse=True,
         )
 
-        return ranked_results[:limit]
+        selected = ranked_results[:limit]
+
+        if trace is not None:
+
+            def ranking(results):
+
+                return [
+                    {
+                        "id": result[self.result_id_key],
+                        "rank": rank,
+                        "score": result["score"],
+                    }
+                    for rank, result in enumerate(
+                        results,
+                        start=1,
+                    )
+                ]
+
+            trace.emit(
+                "retrieval.hybrid.completed",
+                {
+                    "search_id": search_id,
+                    "source": self.result_id_key,
+                    "vector_ranking": ranking(vector_results),
+                    "text_ranking": ranking(text_results),
+                    "rrf_ranking": ranking(ranked_results),
+                    "selected_ids": [
+                        result[self.result_id_key]
+                        for result in selected
+                    ],
+                    "discarded_ids": [
+                        result[self.result_id_key]
+                        for result in ranked_results[limit:]
+                    ],
+                },
+            )
+
+        return selected

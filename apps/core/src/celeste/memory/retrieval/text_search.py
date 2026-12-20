@@ -1,3 +1,6 @@
+from uuid import uuid4
+from celeste.diagnostics.context import get_user_trace
+
 import re
 
 from contextlib import closing
@@ -33,9 +36,28 @@ class TextSearchBase:
                 "Search limit must be positive"
             )
 
+        trace = get_user_trace(
+            self.database.user_id
+        )
+
+        search_id = str(uuid4()) if trace else None
+
         terms = re.findall(r"[^\W_]+", query)
 
         if not terms:
+
+            if trace is not None:
+
+                trace.emit(
+                    "retrieval.text.skipped",
+                    {
+                        "search_id": search_id,
+                        "source": self.source.name,
+                        "query": query,
+                        "reason": "no_search_terms",
+                    },
+                )
+
             return []
 
         terms = list(dict.fromkeys(
@@ -45,6 +67,22 @@ class TextSearchBase:
         fts_query = " OR ".join(
             f'"{term}"' for term in terms
         )
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.text.started",
+                {
+                    "search_id": search_id,
+                    "source": self.source.name,
+                    "query": query,
+                    "terms": terms,
+                    "fts_query": fts_query,
+                    "limit": limit,
+                    "date_from": date_from,
+                    "date_to": date_to,
+                },
+            )
 
         role_column = "m.role," if self.source.has_role else ""
 
@@ -91,10 +129,23 @@ class TextSearchBase:
                 parameters,
             ).fetchall()
 
-        return [
+        results = [
             {
                 **dict(row),
                 "users_id": user_id,
             }
             for row in rows
         ]
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.text.completed",
+                {
+                    "search_id": search_id,
+                    "source": self.source.name,
+                    "results": results,
+                },
+            )
+
+        return results

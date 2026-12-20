@@ -1,3 +1,5 @@
+from celeste.diagnostics.context import get_user_trace
+
 from celeste.memory.episodic.repository import EpisodicRepository
 
 
@@ -50,5 +52,18 @@ class ContextExpander:
                 **memory,
                 "context": context,
             })
+
+        trace = get_user_trace(user_id)
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.context.expanded",
+                {
+                    "before": self.before,
+                    "after": self.after,
+                    "anchors": expanded,
+                },
+            )
 
         return expanded

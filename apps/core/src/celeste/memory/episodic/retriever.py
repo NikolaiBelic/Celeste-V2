@@ -1,3 +1,5 @@
+from celeste.diagnostics.context import get_user_trace
+
 from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.hybrid_search import HybridSearch
 from celeste.memory.episodic.diversity import diversify_results
@@ -110,6 +112,10 @@ class MemoryRetriever:
             limit,
         )
 
+        trace = get_user_trace(
+            self.search.database.user_id
+        )
+
         global_results = self._search_candidates(
             vector,
             model=model,
@@ -127,7 +133,28 @@ class MemoryRetriever:
         )
 
         if date_from is None and date_to is None:
-            return global_unique[:limit]
+
+            selected = global_unique[:limit]
+
+            if trace is not None:
+
+                trace.emit(
+                    "retrieval.episodic.selected",
+                    {
+                        "strategy": "global",
+                        "limit": limit,
+                        "selected_ids": [
+                            result["message_id"]
+                            for result in selected
+                        ],
+                        "discarded_ids": [
+                            result["message_id"]
+                            for result in global_unique[limit:]
+                        ],
+                    },
+                )
+
+            return selected
 
         temporal_results = self._search_candidates(
             vector,
@@ -151,11 +178,22 @@ class MemoryRetriever:
         seen_ids = set()
         seen_content = set()
 
-        def add_results(results, target_size):
+        decisions = []
+
+        def add_results(results, target_size, phase):
 
             for result in results:
 
                 if len(selected) >= target_size:
+
+                    if trace is not None:
+
+                        decisions.append({
+                            "phase": phase,
+                            "reason": "target_reached",
+                            "target_size": target_size,
+                        })
+
                     break
 
                 message_id = result["message_id"]
@@ -166,14 +204,40 @@ class MemoryRetriever:
                 )
 
                 if message_id in seen_ids:
+
+                    if trace is not None:
+
+                        decisions.append({
+                            "phase": phase,
+                            "message_id": message_id,
+                            "reason": "duplicate_id",
+                        })
+
                     continue
 
                 if content_key in seen_content:
+
+                    if trace is not None:
+
+                        decisions.append({
+                            "phase": phase,
+                            "message_id": message_id,
+                            "reason": "duplicate_content",
+                        })
+
                     continue
 
                 seen_ids.add(message_id)
                 seen_content.add(content_key)
                 selected.append(result)
+
+                if trace is not None:
+
+                    decisions.append({
+                        "phase": phase,
+                        "message_id": message_id,
+                        "reason": "selected",
+                    })
 
         temporal_limit = max(
             1,
@@ -183,17 +247,46 @@ class MemoryRetriever:
         add_results(
             temporal_unique,
             temporal_limit,
+            "temporal_initial",
         )
 
         add_results(
             global_unique,
             limit,
+            "global",
         )
 
         add_results(
             temporal_unique,
             limit,
+            "temporal_remaining",
         )
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.episodic.selected",
+                {
+                    "strategy": "temporal_and_global",
+                    "date_from": date_from,
+                    "date_to": date_to,
+                    "limit": limit,
+                    "temporal_limit": temporal_limit,
+                    "global_ids": [
+                        result["message_id"]
+                        for result in global_unique
+                    ],
+                    "temporal_ids": [
+                        result["message_id"]
+                        for result in temporal_unique
+                    ],
+                    "selected_ids": [
+                        result["message_id"]
+                        for result in selected
+                    ],
+                    "decisions": decisions,
+                },
+            )
 
         return selected
 
@@ -203,8 +296,11 @@ class MemoryRetriever:
     ) -> list[dict]:
 
         ranked = []
+        adjustments = []
 
         user_id = self.search.database.user_id
+
+        trace = get_user_trace(user_id)
 
         for result in results:
 
@@ -230,8 +326,33 @@ class MemoryRetriever:
                 "adjusted_score": adjusted_score,
             })
 
-        return sorted(
+            if trace is not None:
+
+                adjustments.append({
+                    "message_id": result["message_id"],
+                    "original_score": result["score"],
+                    "adjusted_score": adjusted_score,
+                    "is_question": is_question,
+                })
+
+        ranked_results = sorted(
             ranked,
             key=lambda result: result["adjusted_score"],
             reverse=True,
         )
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.episodic.ranked",
+                {
+                    "question_factor": self.question_factor,
+                    "adjustments": adjustments,
+                    "ranked_ids": [
+                        result["message_id"]
+                        for result in ranked_results
+                    ],
+                },
+            )
+
+        return ranked_results

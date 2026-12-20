@@ -1,3 +1,5 @@
+from celeste.diagnostics.context import emit_trace
+
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 
 
@@ -42,5 +44,26 @@ class QueryEmbedding:
                 )
 
             self._vector = vectors[0]
+
+            emit_trace(
+                "embeddings.query.created",
+                {
+                    "query": query,
+                    "model": self.model,
+                    "dimensions": len(self._vector),
+                    "vector": self._vector,
+                },
+            )
+
+        else:
+
+            emit_trace(
+                "embeddings.query.reused",
+                {
+                    "query": query,
+                    "model": self.model,
+                    "dimensions": len(self._vector),
+                },
+            )
 
         return self._vector

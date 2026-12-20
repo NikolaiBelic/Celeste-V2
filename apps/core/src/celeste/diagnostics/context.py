@@ -50,3 +50,18 @@ def emit_trace(
         event,
         payload,
     )
+
+def get_user_trace(
+    user_id: str,
+) -> TurnTrace | None:
+
+    trace = get_current_trace()
+
+    if (
+        trace is None
+        or trace.user_id != user_id
+    ):
+
+        return None
+
+    return trace

@@ -1,3 +1,6 @@
+from celeste.diagnostics.context import get_user_trace
+
+
 class ContextSelector:
 
     def __init__(
@@ -37,6 +40,9 @@ class ContextSelector:
 
         selected = {}
         candidates = {}
+        decisions = []
+
+        trace = get_user_trace(user_id)
 
         # Conservar todos los recuerdos principales.
         for memory in memories:
@@ -68,6 +74,14 @@ class ContextSelector:
             )
 
             if anchor_position is None:
+
+                if trace is not None:
+
+                    decisions.append({
+                        "anchor_id": memory["message_id"],
+                        "reason": "anchor_not_found",
+                    })
+
                 continue
 
             for position, message in enumerate(context):
@@ -75,6 +89,15 @@ class ContextSelector:
                 message_id = message["id"]
 
                 if message_id in selected:
+
+                    if trace is not None:
+
+                        decisions.append({
+                            "message_id": message_id,
+                            "anchor_id": memory["message_id"],
+                            "reason": "already_primary",
+                        })
+
                     continue
 
                 distance = abs(position - anchor_position)
@@ -87,7 +110,31 @@ class ContextSelector:
                     previous is not None
                     and previous["priority"] <= priority
                 ):
+
+                    if trace is not None:
+
+                        decisions.append({
+                            "message_id": message_id,
+                            "anchor_id": memory["message_id"],
+                            "priority": priority,
+                            "existing_priority": previous["priority"],
+                            "reason": "better_candidate_exists",
+                        })
+
                     continue
+
+                if trace is not None:
+
+                    decisions.append({
+                        "message_id": message_id,
+                        "anchor_id": memory["message_id"],
+                        "priority": priority,
+                        "reason": (
+                            "better_priority"
+                            if previous is not None
+                            else "context_candidate"
+                        ),
+                    })
 
                 candidates[message_id] = {
                     "priority": priority,
@@ -113,7 +160,27 @@ class ContextSelector:
 
             selected[message["message_id"]] = message
 
-        return sorted(
+        results = sorted(
             selected.values(),
             key=lambda message: message["message_id"],
         )
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.context.selected",
+                {
+                    "context_limit": self.context_limit,
+                    "decisions": decisions,
+                    "ranked_candidates": ranked_candidates,
+                    "discarded_ids": [
+                        candidate["message"]["message_id"]
+                        for candidate in ranked_candidates[
+                            self.context_limit:
+                        ]
+                    ],
+                    "results": results,
+                },
+            )
+
+        return results

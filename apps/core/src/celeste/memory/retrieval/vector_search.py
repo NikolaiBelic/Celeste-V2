@@ -1,3 +1,6 @@
+from uuid import uuid4
+from celeste.diagnostics.context import get_user_trace
+
 from contextlib import closing
 from heapq import nsmallest
 
@@ -57,6 +60,25 @@ class VectorSearchBase:
         )
 
         user_id = self.database.user_id
+
+        trace = get_user_trace(user_id)
+
+        search_id = str(uuid4()) if trace else None
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.vector.started",
+                {
+                    "search_id": search_id,
+                    "source": self.source.name,
+                    "model": model,
+                    "dimensions": dimensions,
+                    "limit": limit,
+                    "date_from": date_from,
+                    "date_to": date_to,
+                },
+            )
 
         role_column = "m.role," if self.source.has_role else ""
 
@@ -128,6 +150,25 @@ class VectorSearchBase:
                         query_norm=query_norm,
                     )
 
+                    if trace is not None:
+
+                        trace.emit(
+                            "retrieval.vector.batch",
+                            {
+                                "search_id": search_id,
+                                "source": self.source.name,
+                                "candidates": [
+                                    {
+                                        "id": row["id"],
+                                        "score": float(score),
+                                    }
+                                    for row, score in zip(
+                                        rows, scores
+                                    )
+                                ],
+                            },
+                        )
+
                     for row, score in zip(rows, scores):
 
                         yield {
@@ -139,7 +180,7 @@ class VectorSearchBase:
                             "score": float(score),
                         }
 
-            return nsmallest(
+            results = nsmallest(
                 limit,
                 scored_results(),
                 key=lambda result: (
@@ -147,3 +188,16 @@ class VectorSearchBase:
                     result[self.source.id_key],
                 ),
             )
+
+        if trace is not None:
+
+            trace.emit(
+                "retrieval.vector.completed",
+                {
+                    "search_id": search_id,
+                    "source": self.source.name,
+                    "results": results,
+                },
+            )
+
+        return results
