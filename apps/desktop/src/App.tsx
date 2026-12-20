@@ -16,6 +16,7 @@ import { useCoreLifecycle } from "./application/useCoreLifecycle";
 
 import { SessionPanel } from "./components/session/SessionPanel";
 import { ChatPanel } from "./components/chat/ChatPanel";
+import { EpisodicInspectorPanel } from "./components/inspection/EpisodicInspectorPanel";
 
 
 type DebugEvent = {
@@ -25,7 +26,7 @@ type DebugEvent = {
 };
 
 
-type DebugTab = "all" | "system" | "chat";
+type DebugTab = "all" | "system" | "chat" | "memory";
 
 
 type CoreConnection =
@@ -277,8 +278,13 @@ function App() {
             CHAT
           </button>
 
-          <button type="button" disabled>
-            EVENTS
+          <button
+            className={debugTab === "memory" ? "active" : ""}
+            type="button"
+            aria-pressed={debugTab === "memory"}
+            onClick={() => setDebugTab("memory")}
+          >
+            MEMORY
           </button>
 
           <button
@@ -309,7 +315,17 @@ function App() {
 
           </div>
 
-          {debugTab !== "chat" && (
+          {debugOpen && debugTab === "memory" && (
+
+            <EpisodicInspectorPanel
+              key={activeUser?.id ?? "no-user"}
+              user={activeUser}
+              disabled={lifecycle.isClosing || chat.isSending}
+            />
+
+          )}
+
+          {debugTab !== "chat" && debugTab !== "memory" && (
 
             <>
               <SessionPanel

@@ -1,3 +1,4 @@
+mod inspection;
 mod ipc;
 mod lifecycle;
 
@@ -359,6 +360,7 @@ pub fn run() {
             users_register,
             chat_history,
             chat_respond,
+            inspection::memory_episodic_list,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
