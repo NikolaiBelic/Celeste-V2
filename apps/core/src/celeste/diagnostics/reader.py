@@ -1,6 +1,8 @@
 import json
 import math
 
+from io import BytesIO
+
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -168,9 +170,16 @@ class TraceReader:
         self,
         path: Path,
         user_id: str,
+        data: bytes | None = None,
     ) -> Iterator[TraceEntry]:
 
-        with path.open("rb") as stream:
+        source = (
+            BytesIO(data)
+            if data is not None
+            else path.open("rb")
+        )
+
+        with source as stream:
 
             for line_number, line in enumerate(
                 stream,
@@ -234,6 +243,7 @@ class TraceReader:
         self,
         paths: list[Path],
         user_id: str,
+        active_data: bytes | None,
     ) -> Iterator[TraceEntry]:
 
         for path in paths:
@@ -241,6 +251,11 @@ class TraceReader:
             yield from self._read_segment(
                 path,
                 user_id,
+                data=(
+                    active_data
+                    if path.name == TRACE_FILENAME
+                    else None
+                ),
             )
 
     @contextmanager
@@ -270,15 +285,24 @@ class TraceReader:
                 directory
             )
 
-            entries = self._read_segments(
-                segments,
-                user_id,
+            active = directory / TRACE_FILENAME
+
+            active_data = (
+                active.read_bytes()
+                if active.exists()
+                else None
             )
 
-            try:
+        entries = self._read_segments(
+            segments,
+            user_id,
+            active_data,
+        )
 
-                yield entries
+        try:
 
-            finally:
+            yield entries
 
-                entries.close()
+        finally:
+
+            entries.close()

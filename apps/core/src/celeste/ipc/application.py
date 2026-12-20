@@ -6,6 +6,7 @@ from celeste.application.runtime import (
     MAX_HISTORY_LIMIT,
     NoActiveUserError,
     SessionMismatchError,
+    CognitionUnavailableError,
 )
 
 from celeste.users.models import User
@@ -111,6 +112,12 @@ class ApplicationHandlers:
             ),
             "memory.semantic.evidence": (
                 self.list_semantic_evidence
+            ),
+            "cognition.turns.list": (
+                self.list_cognitive_turns
+            ),
+            "cognition.turns.get": (
+                self.get_cognitive_turn
             ),
         }
 
@@ -468,6 +475,153 @@ class ApplicationHandlers:
 
             raise IpcMethodError(
                 "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        except ValueError as error:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                str(error),
+            ) from error
+
+        except LookupError as error:
+
+            raise IpcMethodError(
+                "NOT_FOUND",
+                str(error),
+            ) from error
+
+        return asdict(page)
+
+
+
+    async def list_cognitive_turns(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "limit",
+            "before_turn_id",
+        }:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: "
+                "user_id, limit, before_turn_id",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        try:
+
+            page = (
+                await self._runtime.inspect_cognitive_turns(
+                    expected_user_id=user_id,
+                    limit=params["limit"],
+                    before_turn_id=params["before_turn_id"],
+                )
+            )
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        except CognitionUnavailableError as error:
+
+            raise IpcMethodError(
+                "COGNITION_UNAVAILABLE",
+                str(error),
+            ) from error
+
+        except ValueError as error:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                str(error),
+            ) from error
+
+        except LookupError as error:
+
+            raise IpcMethodError(
+                "NOT_FOUND",
+                str(error),
+            ) from error
+
+        return asdict(page)
+
+    async def get_cognitive_turn(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "turn_id",
+            "limit",
+            "after_index",
+        }:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: "
+                "user_id, turn_id, limit, after_index",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        turn_id = _read_string_param(
+            params,
+            "turn_id",
+        )
+
+        try:
+
+            page = (
+                await self._runtime.inspect_cognitive_events(
+                    expected_user_id=user_id,
+                    turn_id=turn_id,
+                    limit=params["limit"],
+                    after_index=params["after_index"],
+                )
+            )
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        except CognitionUnavailableError as error:
+
+            raise IpcMethodError(
+                "COGNITION_UNAVAILABLE",
                 str(error),
             ) from error
 

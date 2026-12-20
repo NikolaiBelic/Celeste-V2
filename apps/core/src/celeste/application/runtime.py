@@ -10,6 +10,12 @@ from celeste.application.factory import build_assistant
 from celeste.config.settings import Settings
 from celeste.core.assistant import Celeste
 from celeste.diagnostics.tracing import TraceRecorder
+from celeste.diagnostics.reader import TraceReader
+from celeste.diagnostics.inspection import (
+    CognitiveInspector,
+    CognitiveTurnPage,
+    CognitiveEventPage,
+)
 
 from celeste.providers import LLMProvider
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
@@ -47,6 +53,10 @@ class SessionMismatchError(RuntimeError):
     pass
 
 
+class CognitionUnavailableError(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class ChatMessage:
 
@@ -69,10 +79,12 @@ class ApplicationRuntime:
         self,
         user_service: UserService,
         assistant_factory: Callable[[User], Celeste],
+        trace_reader: TraceReader | None = None,
     ) -> None:
 
         self._user_service = user_service
         self._assistant_factory = assistant_factory
+        self._trace_reader = trace_reader
 
         self._session: UserSession | None = None
 
@@ -330,6 +342,68 @@ class ApplicationRuntime:
             )
 
 
+    def _cognitive_inspector(
+        self,
+        expected_user_id: str,
+    ) -> CognitiveInspector:
+
+        session = self._require_session(
+            expected_user_id
+        )
+
+        if self._trace_reader is None:
+
+            raise CognitionUnavailableError(
+                "Cognitive inspection is unavailable"
+            )
+
+        return CognitiveInspector(
+            self._trace_reader,
+            session.user.id,
+        )
+
+    async def inspect_cognitive_turns(
+        self,
+        expected_user_id: str,
+        *,
+        limit: int = 20,
+        before_turn_id: str | None = None,
+    ) -> CognitiveTurnPage:
+
+        async with self._lock:
+
+            inspector = self._cognitive_inspector(
+                expected_user_id
+            )
+
+            return await asyncio.to_thread(
+                inspector.list_turns,
+                limit=limit,
+                before_turn_id=before_turn_id,
+            )
+
+    async def inspect_cognitive_events(
+        self,
+        expected_user_id: str,
+        turn_id: str,
+        *,
+        limit: int = 10,
+        after_index: int = 0,
+    ) -> CognitiveEventPage:
+
+        async with self._lock:
+
+            inspector = self._cognitive_inspector(
+                expected_user_id
+            )
+
+            return await asyncio.to_thread(
+                inspector.get_turn,
+                turn_id,
+                limit=limit,
+                after_index=after_index,
+            )
+
     async def respond(
         self,
         message: str,
@@ -412,4 +486,9 @@ def create_runtime(
     return ApplicationRuntime(
         user_service=user_service,
         assistant_factory=assistant_factory,
+        trace_reader=(
+            TraceReader(settings.trace_dir)
+            if settings.is_dev
+            else None
+        ),
     )
