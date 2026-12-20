@@ -1,0 +1,401 @@
+from unittest.mock import AsyncMock, Mock
+
+from uuid import uuid4
+
+import pytest
+
+from celeste.config.settings import Settings
+
+from celeste.providers.catalog import (
+    InstalledModel,
+    ModelCatalog,
+)
+
+from celeste.diagnostics.inference import InferenceTrace
+
+from celeste.lab.source import (
+    ReplaySource,
+    InvalidReplaySourceError,
+)
+
+from celeste.lab.replay import (
+    ReplayRunner,
+    ReplayUnavailableError,
+    prepare_ollama_request,
+)
+
+
+@pytest.fixture
+def source():
+
+    return ReplaySource(
+        user_id=str(uuid4()),
+        run_id=str(uuid4()),
+        turn_id=str(uuid4()),
+        call_id=str(uuid4()),
+        request={
+            "payload": {
+                "provider": "ollama",
+                "model": "gemma4:12b",
+                "purpose": "semantic_learning",
+                "think": False,
+                "keep_alive": "10m",
+                "options": {
+                    "temperature": 0.0,
+                    "num_ctx": 8192,
+                    "num_predict": 2048,
+                },
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "Extract useful observations.",
+                    },
+                    {
+                        "role": "user",
+                        "content": "Mi perra se llama Kenya.",
+                    },
+                ],
+            },
+        },
+        terminal=None,
+    )
+
+
+@pytest.fixture
+def settings(tmp_path):
+
+    return Settings(
+        environment="dev",
+        data_dir=tmp_path / "dev",
+    )
+
+
+@pytest.fixture
+def dependencies(monkeypatch):
+
+    catalog = Mock()
+
+    catalog.list_models = AsyncMock(
+        return_value=ModelCatalog(
+            provider="ollama",
+            host="http://localhost:11434",
+            models=(
+                InstalledModel(
+                    name="gemma4:12b",
+                    size_bytes=None,
+                    parameter_size=None,
+                    quantization=None,
+                    capabilities=("completion",),
+                    selectable=True,
+                ),
+                InstalledModel(
+                    name="qwen3.5:9b",
+                    size_bytes=None,
+                    parameter_size=None,
+                    quantization=None,
+                    capabilities=("completion",),
+                    selectable=True,
+                ),
+                InstalledModel(
+                    name="bge-m3:latest",
+                    size_bytes=None,
+                    parameter_size=None,
+                    quantization=None,
+                    capabilities=("embedding",),
+                    selectable=False,
+                ),
+            ),
+        )
+    )
+
+    provider = Mock()
+    provider.close = AsyncMock()
+
+    async def chat(messages):
+
+        call = InferenceTrace(
+            category="llm",
+            provider="ollama",
+            model="qwen3.5:9b",
+        )
+
+        call.request(
+            {"messages": messages}
+        )
+
+        with call.transport():
+            pass
+
+        call.response(
+            {
+                "content": "Observation",
+                "outcome": "accepted",
+            }
+        )
+
+        return "Observation"
+
+    provider.chat = AsyncMock(
+        side_effect=chat
+    )
+
+    factory = Mock(
+        return_value=provider
+    )
+
+    monkeypatch.setattr(
+        "celeste.lab.replay.OllamaModelCatalog",
+        Mock(return_value=catalog),
+    )
+
+    monkeypatch.setattr(
+        "celeste.lab.replay.create_provider",
+        factory,
+    )
+
+    return catalog, provider, factory
+
+
+def test_prepares_original_request(source):
+
+    messages, options = prepare_ollama_request(
+        source
+    )
+
+    assert messages == source.request["payload"]["messages"]
+
+    assert options == {
+        "temperature": 0.0,
+        "think": False,
+        "keep_alive": 0,
+        "num_ctx": 8192,
+        "num_predict": 2048,
+    }
+
+    assert (
+        source.request["payload"]["keep_alive"]
+        == "10m"
+    )
+
+    messages[0]["content"] = "Modified"
+
+    assert (
+        source.request["payload"]["messages"][0]["content"]
+        == "Extract useful observations."
+    )
+
+
+def test_preserves_missing_optional_parameters(source):
+
+    options = source.request["payload"]["options"]
+
+    del options["num_predict"]
+    del options["num_ctx"]
+
+    _, prepared = prepare_ollama_request(
+        source
+    )
+
+    assert "num_predict" not in prepared
+    assert "num_ctx" not in prepared
+
+
+def test_rejects_remote_source(source):
+
+    source.request["payload"]["provider"] = "gemini"
+
+    with pytest.raises(InvalidReplaySourceError):
+
+        prepare_ollama_request(source)
+
+
+def test_rejects_unsupported_options(source):
+
+    source.request["payload"]["options"]["seed"] = 42
+
+    with pytest.raises(InvalidReplaySourceError):
+
+        prepare_ollama_request(source)
+
+
+@pytest.mark.parametrize(
+    "temperature",
+    [
+        True,
+        -1,
+        float("nan"),
+        float("inf"),
+        "0.7",
+    ],
+)
+def test_rejects_invalid_temperature(
+    source,
+    temperature,
+):
+
+    source.request["payload"]["options"][
+        "temperature"
+    ] = temperature
+
+    with pytest.raises(InvalidReplaySourceError):
+
+        prepare_ollama_request(source)
+
+
+def test_rejects_unsupported_message(source):
+
+    source.request["payload"]["messages"][0][
+        "role"
+    ] = "tool"
+
+    with pytest.raises(InvalidReplaySourceError):
+
+        prepare_ollama_request(source)
+
+
+def test_rejects_prod(tmp_path):
+
+    settings = Settings(
+        environment="prod",
+        data_dir=tmp_path / "prod",
+    )
+
+    with pytest.raises(ReplayUnavailableError):
+
+        ReplayRunner(settings)
+
+    assert not settings.data_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_replays_with_another_model(
+    settings,
+    source,
+    dependencies,
+):
+
+    _, provider, factory = dependencies
+
+    runner = ReplayRunner(settings)
+
+    result = await runner.run(
+        source,
+        model="qwen3.5:9b",
+    )
+
+    assert result.status == "completed"
+    assert result.error_type is None
+    assert result.model == "qwen3.5:9b"
+    assert result.call_id == source.call_id
+
+    factory.assert_called_once_with(
+        "ollama",
+        model="qwen3.5:9b",
+        host="http://localhost:11434",
+        local_transport=True,
+        temperature=0.0,
+        think=False,
+        keep_alive=0,
+        num_ctx=8192,
+        num_predict=2048,
+    )
+
+    provider.chat.assert_awaited_once_with(
+        source.request["payload"]["messages"]
+    )
+
+    provider.close.assert_awaited_once()
+
+    assert len(result.events) == 2
+
+    assert (
+        result.events[0]["payload"]["purpose"]
+        == "semantic_learning"
+    )
+
+    assert not settings.data_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_defaults_to_original_model(
+    settings,
+    source,
+    dependencies,
+):
+
+    _, _, factory = dependencies
+
+    result = await ReplayRunner(settings).run(source)
+
+    assert result.model == source.model
+
+    assert (
+        factory.call_args.kwargs["model"]
+        == source.model
+    )
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "missing-model",
+        "bge-m3:latest",
+        "remote-model:cloud",
+    ],
+)
+@pytest.mark.asyncio
+async def test_rejects_unselectable_model(
+    settings,
+    source,
+    dependencies,
+    model,
+):
+
+    _, provider, factory = dependencies
+
+    with pytest.raises(ReplayUnavailableError):
+
+        await ReplayRunner(settings).run(
+            source,
+            model=model,
+        )
+
+    factory.assert_not_called()
+    provider.chat.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_failed_inference_is_captured(
+    settings,
+    source,
+    dependencies,
+):
+
+    _, provider, _ = dependencies
+
+    async def failed_chat(messages):
+
+        call = InferenceTrace(
+            category="llm",
+            provider="ollama",
+            model="gemma4:12b",
+        )
+
+        call.request(
+            {"messages": messages}
+        )
+
+        with call.transport():
+
+            raise RuntimeError("Failed")
+
+    provider.chat.side_effect = failed_chat
+
+    result = await ReplayRunner(settings).run(source)
+
+    assert result.status == "failed"
+    assert result.error_type == "RuntimeError"
+
+    assert result.events[-1]["event"] == "llm.error"
+
+    provider.close.assert_awaited_once()

@@ -30,6 +30,7 @@ class OllamaProvider(LLMProvider):
         num_ctx: int | None = None,
         num_predict: int | None = None,
         keep_alive: str | int | None = None,
+        local_transport: bool = False,
     ) -> None:
 
         self.model = model
@@ -39,7 +40,23 @@ class OllamaProvider(LLMProvider):
         self.num_predict = num_predict
         self.keep_alive = keep_alive
 
-        self._client = AsyncClient(host=host)
+        transport_options = (
+            {
+                "trust_env": False,
+                "follow_redirects": False,
+            }
+            if local_transport
+            else {}
+        )
+
+        self._client = AsyncClient(
+            host=host,
+            **transport_options,
+        )
+
+    async def close(self) -> None:
+
+        await self._client.close()
 
     def _response_metrics(self, response) -> dict:
 
