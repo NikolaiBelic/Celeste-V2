@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 
 from filelock import FileLock, Timeout
 
+from celeste.diagnostics.redaction import redact_payload
+
 
 logger = logging.getLogger(__name__)
 
@@ -269,6 +271,10 @@ class TraceRecorder:
                     raise ValueError(
                         "Trace payload must be a dictionary"
                     )
+
+                record["payload"] = redact_payload(
+                    payload
+                )
 
                 line = (
                     json.dumps(

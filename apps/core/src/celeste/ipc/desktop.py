@@ -4,6 +4,8 @@ import sys
 
 from celeste.config.settings import Settings, load_settings
 
+from celeste.diagnostics.logging import configure_logging
+
 from celeste.application.runtime import create_runtime
 
 from celeste.providers import create_provider
@@ -59,27 +61,41 @@ async def run_desktop() -> None:
 
     settings = load_settings()
 
-    logging.basicConfig(
-        level=logging.WARNING,
-        stream=sys.stderr,
-        format=(
-            "%(asctime)s | %(levelname)s | "
-            "%(name)s | %(message)s"
-        ),
-        datefmt="%H:%M:%S",
+    configure_logging(settings)
+
+    logger = logging.getLogger("celeste.ipc.desktop")
+
+    logger.info(
+        "Desktop core starting | Environment=%s | "
+        "Cognitive tracing=%s",
+        settings.environment,
+        settings.trace_enabled,
     )
 
-    logging.getLogger("celeste").setLevel(
-        settings.log_level
-    )
+    try:
 
-    server = create_desktop_server(settings)
+        server = create_desktop_server(settings)
 
-    await serve_async(
-        sys.stdin,
-        sys.stdout,
-        server,
-    )
+        logger.info("Desktop IPC server ready")
+
+        await serve_async(
+            sys.stdin,
+            sys.stdout,
+            server,
+        )
+
+    except Exception:
+
+        logger.exception(
+            "Desktop core execution failed"
+        )
+
+        raise
+
+    finally:
+
+        logger.info("Desktop core stopped")
+
 
 
 def main() -> None:
