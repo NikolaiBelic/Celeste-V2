@@ -7,6 +7,7 @@ from celeste.application.runtime import (
     NoActiveUserError,
     SessionMismatchError,
     CognitionUnavailableError,
+    LabPermissionError,
 )
 
 from celeste.application.inference_settings import (
@@ -17,6 +18,9 @@ from celeste.application.inference_settings import (
 from celeste.providers.catalog import (
     ModelCatalogUnavailableError,
 )
+
+from celeste.lab.replay import ReplayUnavailableError
+from celeste.lab.source import ReplaySourceNotFoundError
 
 from celeste.users.models import User
 
@@ -105,6 +109,8 @@ class ApplicationHandlers:
 
         return {
             "application.status": self.status,
+            "lab.experiments.run": self.run_experiment,
+            "lab.experiments.get": self.get_experiment,
             "inference.models.list": (
                 self.list_inference_models
             ),
@@ -138,6 +144,167 @@ class ApplicationHandlers:
                 self.get_cognitive_turn
             ),
         }
+
+    async def run_experiment(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "run_id",
+            "turn_id",
+            "call_id",
+            "models",
+        }:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: user_id, run_id, "
+                "turn_id, call_id, models",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        run_id = _read_string_param(
+            params,
+            "run_id",
+        )
+
+        turn_id = _read_string_param(
+            params,
+            "turn_id",
+        )
+
+        call_id = _read_string_param(
+            params,
+            "call_id",
+        )
+
+        models = params["models"]
+
+        if (
+            not isinstance(models, list)
+            or not models
+            or any(
+                not isinstance(model, str)
+                or not model.strip()
+                or model != model.strip()
+                for model in models
+            )
+            or len(set(models)) != len(models)
+        ):
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected unique, non-empty model identifiers",
+            )
+
+        comparison = await self._lab_request(
+            self._runtime.run_comparison(
+                expected_user_id=user_id,
+                run_id=run_id,
+                turn_id=turn_id,
+                call_id=call_id,
+                models=models,
+            )
+        )
+
+        return {
+            "user_id": comparison.experiment.user_id,
+            "experiment_id": (
+                comparison.experiment.experiment_id
+            ),
+            "completed_count": comparison.completed_count,
+            "failed_count": comparison.failed_count,
+        }
+
+    async def get_experiment(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "experiment_id",
+        }:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: user_id, experiment_id",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        experiment_id = _read_string_param(
+            params,
+            "experiment_id",
+        )
+
+        return await self._lab_request(
+            self._runtime.get_experiment(
+                expected_user_id=user_id,
+                experiment_id=experiment_id,
+            )
+        )
+
+    @staticmethod
+    async def _lab_request(operation):
+
+        try:
+
+            return await operation
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        except LabPermissionError as error:
+
+            raise IpcMethodError(
+                "FORBIDDEN",
+                str(error),
+            ) from error
+
+        except ReplayUnavailableError as error:
+
+            raise IpcMethodError(
+                "LAB_UNAVAILABLE",
+                str(error),
+            ) from error
+
+        except (
+            ReplaySourceNotFoundError,
+            FileNotFoundError,
+        ) as error:
+
+            raise IpcMethodError(
+                "NOT_FOUND",
+                "Experiment or inference source was not found",
+            ) from error
+
+        except ValueError as error:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                str(error),
+            ) from error
 
     async def status(
         self,
