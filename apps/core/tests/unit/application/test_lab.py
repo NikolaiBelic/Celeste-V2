@@ -446,3 +446,49 @@ def test_rejects_lab_in_prod_before_storage(tmp_path):
         )
 
     assert not settings.data_dir.exists()
+
+@pytest.mark.asyncio
+async def test_lists_experiments_for_active_admin(
+    components,
+):
+
+    runtime, admin, _, _, service, _, _ = components
+
+    service.list_experiments.return_value = {
+        "user_id": admin.id,
+        "experiments": [],
+    }
+
+    await runtime.select_user(admin.id)
+
+    page = await runtime.list_experiments(
+        admin.id,
+        limit=10,
+        before_experiment_id=None,
+    )
+
+    service.list_experiments.assert_called_once_with(
+        admin.id,
+        limit=10,
+        before_experiment_id=None,
+    )
+
+    assert page["user_id"] == admin.id
+
+
+@pytest.mark.asyncio
+async def test_non_admin_cannot_list_experiments(
+    components,
+):
+
+    runtime, _, regular, _, service, _, _ = components
+
+    await runtime.select_user(regular.id)
+
+    with pytest.raises(LabPermissionError):
+
+        await runtime.list_experiments(
+            regular.id
+        )
+
+    service.list_experiments.assert_not_called()

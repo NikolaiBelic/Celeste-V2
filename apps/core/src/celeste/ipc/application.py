@@ -21,6 +21,7 @@ from celeste.providers.catalog import (
 
 from celeste.lab.replay import ReplayUnavailableError
 from celeste.lab.source import ReplaySourceNotFoundError
+from celeste.lab.validation import ExperimentIntegrityError
 
 from celeste.users.models import User
 
@@ -111,6 +112,7 @@ class ApplicationHandlers:
             "application.status": self.status,
             "lab.experiments.run": self.run_experiment,
             "lab.experiments.get": self.get_experiment,
+            "lab.experiments.list": self.list_experiments,
             "inference.models.list": (
                 self.list_inference_models
             ),
@@ -222,6 +224,38 @@ class ApplicationHandlers:
             "failed_count": comparison.failed_count,
         }
 
+    async def list_experiments(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "limit",
+            "before_experiment_id",
+        }:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: user_id, "
+                "limit, before_experiment_id",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        return await self._lab_request(
+            self._runtime.list_experiments(
+                expected_user_id=user_id,
+                limit=params["limit"],
+                before_experiment_id=(
+                    params["before_experiment_id"]
+                ),
+            )
+        )
+
     async def get_experiment(
         self,
         params: dict[str, Any],
@@ -287,6 +321,14 @@ class ApplicationHandlers:
             raise IpcMethodError(
                 "LAB_UNAVAILABLE",
                 str(error),
+            ) from error
+
+
+        except ExperimentIntegrityError as error:
+
+            raise IpcMethodError(
+                "EXPERIMENT_INVALID",
+                "Experiment file failed integrity validation",
             ) from error
 
         except (

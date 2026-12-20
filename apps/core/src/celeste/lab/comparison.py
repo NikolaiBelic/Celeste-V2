@@ -10,6 +10,7 @@ from celeste.lab.replay import (
 )
 
 from celeste.lab.source import ReplaySource
+from celeste.lab.inspection import ExperimentInspector
 
 from celeste.lab.store import (
     ExperimentStore,
@@ -51,6 +52,7 @@ class ComparisonService:
         self._runner = ReplayRunner(settings)
 
         self._store = ExperimentStore(settings)
+        self._inspector = ExperimentInspector(settings)
 
         self._lock = Lock()
 
@@ -103,6 +105,20 @@ class ComparisonService:
             status="failed",
             error_type=type(error).__name__,
             events=[],
+        )
+
+    def list_experiments(
+        self,
+        user_id: str,
+        *,
+        limit: int = 20,
+        before_experiment_id: str | None = None,
+    ) -> dict:
+
+        return self._inspector.list_experiments(
+            user_id,
+            limit=limit,
+            before_experiment_id=before_experiment_id,
         )
 
     def get_experiment(

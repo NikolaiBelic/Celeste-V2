@@ -554,6 +554,27 @@ class ApplicationRuntime:
                 models,
             )
 
+    async def list_experiments(
+        self,
+        expected_user_id: str,
+        *,
+        limit: int = 20,
+        before_experiment_id: str | None = None,
+    ) -> dict[str, Any]:
+
+        async with self._lock:
+
+            session, service = self._require_lab(
+                expected_user_id
+            )
+
+            return await asyncio.to_thread(
+                service.list_experiments,
+                session.user.id,
+                limit=limit,
+                before_experiment_id=before_experiment_id,
+            )
+
     async def get_experiment(
         self,
         expected_user_id: str,

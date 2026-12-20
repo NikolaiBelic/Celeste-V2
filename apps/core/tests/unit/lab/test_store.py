@@ -318,3 +318,108 @@ def test_rejects_prod(tmp_path):
         ExperimentStore(settings)
 
     assert not settings.data_dir.exists()
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "source_user",
+        "request_user",
+        "terminal_user",
+        "result_user",
+        "result_call",
+        "event_model",
+        "invalid_status",
+    ],
+)
+def test_rejects_corrupted_experiment(
+    settings,
+    source,
+    result,
+    target,
+):
+
+    import json
+
+    from celeste.lab.validation import ExperimentIntegrityError
+
+    store = ExperimentStore(settings)
+
+    saved = store.save(
+        source,
+        [result],
+    )
+
+    document = store.get(
+        source.user_id,
+        saved.experiment_id,
+    )
+
+    if target == "source_user":
+
+        document["source"]["user_id"] = str(uuid4())
+
+    elif target == "request_user":
+
+        document["source"]["request"]["user_id"] = str(uuid4())
+
+    elif target == "terminal_user":
+
+        document["source"]["terminal"]["user_id"] = str(uuid4())
+
+    elif target == "result_user":
+
+        document["results"][0]["user_id"] = str(uuid4())
+
+    elif target == "result_call":
+
+        document["results"][0]["call_id"] = str(uuid4())
+
+    elif target == "event_model":
+
+        document["results"][0]["events"][0]["payload"][
+            "model"
+        ] = "another-model"
+
+    elif target == "invalid_status":
+
+        document["results"][0]["status"] = "unknown"
+
+    saved.path.write_text(
+        json.dumps(document),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ExperimentIntegrityError):
+
+        store.get(
+            source.user_id,
+            saved.experiment_id,
+        )
+
+
+def test_rejects_invalid_experiment_json(
+    settings,
+    source,
+    result,
+):
+
+    from celeste.lab.validation import ExperimentIntegrityError
+
+    store = ExperimentStore(settings)
+
+    saved = store.save(
+        source,
+        [result],
+    )
+
+    saved.path.write_text(
+        "{ invalid json",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ExperimentIntegrityError):
+
+        store.get(
+            source.user_id,
+            saved.experiment_id,
+        )

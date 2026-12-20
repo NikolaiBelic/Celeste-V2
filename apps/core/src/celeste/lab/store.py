@@ -19,6 +19,11 @@ from celeste.lab.replay import (
 
 from celeste.lab.source import ReplaySource
 
+from celeste.lab.validation import (
+    validate_experiment,
+    ExperimentIntegrityError,
+)
+
 
 EXPERIMENT_SCHEMA_VERSION = 1
 
@@ -120,6 +125,12 @@ class ExperimentStore:
             ],
         }
 
+        validate_experiment(
+            document,
+            source.user_id,
+            experiment_id,
+        )
+
         data = (
             json.dumps(
                 redact_payload(document),
@@ -198,22 +209,34 @@ class ExperimentStore:
             / EXPERIMENT_FILENAME
         )
 
-        document = json.loads(
-            path.read_text(
-                encoding="utf-8"
+        try:
+
+            document = json.loads(
+                path.read_text(
+                    encoding="utf-8"
+                )
             )
+
+            # Reject non-finite numeric values.
+            json.dumps(
+                document,
+                allow_nan=False,
+            )
+
+        except (
+            UnicodeError,
+            ValueError,
+            RecursionError,
+        ) as error:
+
+            raise ExperimentIntegrityError(
+                "Invalid experiment file"
+            ) from error
+
+        validate_experiment(
+            document,
+            user_id,
+            experiment_id,
         )
-
-        if (
-            not isinstance(document, dict)
-            or type(document.get("schema_version")) is not int
-            or document["schema_version"] != EXPERIMENT_SCHEMA_VERSION
-            or document.get("user_id") != user_id
-            or document.get("experiment_id") != experiment_id
-        ):
-
-            raise ValueError(
-                "Invalid experiment document"
-            )
 
         return document

@@ -296,3 +296,81 @@ async def test_forbidden_experiment_access(runtime):
     )
 
     assert response["error"]["code"] == "FORBIDDEN"
+
+@pytest.mark.asyncio
+async def test_lists_experiments(runtime):
+
+    runtime.list_experiments = AsyncMock(
+        return_value={
+            "user_id": USER,
+            "total_count": 0,
+            "experiments": [],
+            "next_before_experiment_id": None,
+        }
+    )
+
+    response = await call(
+        runtime,
+        "lab.experiments.list",
+        {
+            "user_id": USER,
+            "limit": 20,
+            "before_experiment_id": None,
+        },
+    )
+
+    assert response["result"]["total_count"] == 0
+
+    runtime.list_experiments.assert_awaited_once_with(
+        expected_user_id=USER,
+        limit=20,
+        before_experiment_id=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_forbidden_experiment_listing(runtime):
+
+    runtime.list_experiments = AsyncMock(
+        side_effect=LabPermissionError(
+            "Administrator required"
+        )
+    )
+
+    response = await call(
+        runtime,
+        "lab.experiments.list",
+        {
+            "user_id": USER,
+            "limit": 20,
+            "before_experiment_id": None,
+        },
+    )
+
+    assert response["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.asyncio
+async def test_maps_experiment_integrity_error(runtime):
+
+    from celeste.lab.validation import ExperimentIntegrityError
+
+    runtime.get_experiment.side_effect = (
+        ExperimentIntegrityError(
+            "Invalid document"
+        )
+    )
+
+    response = await call(
+        runtime,
+        "lab.experiments.get",
+        {
+            "user_id": USER,
+            "experiment_id": EXPERIMENT,
+        },
+    )
+
+    assert (
+        response["error"]["code"]
+        == "EXPERIMENT_INVALID"
+    )
