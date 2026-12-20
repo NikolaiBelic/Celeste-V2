@@ -2,6 +2,13 @@ import pytest
 
 from celeste.config import load_settings
 
+@pytest.fixture(autouse=True)
+def isolate_trace_configuration(monkeypatch):
+
+    monkeypatch.setenv(
+        "CELESTE_TRACE_ENABLED",
+        "false",
+    )
 
 @pytest.fixture(autouse=True)
 def isolate_environment(monkeypatch, tmp_path):
