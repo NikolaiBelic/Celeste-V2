@@ -105,6 +105,17 @@ class ComparisonService:
             events=[],
         )
 
+    def get_experiment(
+        self,
+        user_id: str,
+        experiment_id: str,
+    ) -> dict:
+
+        return self._store.get(
+            user_id,
+            experiment_id,
+        )
+
     async def compare(
         self,
         source: ReplaySource,

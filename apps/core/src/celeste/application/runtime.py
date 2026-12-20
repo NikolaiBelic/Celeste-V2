@@ -24,6 +24,14 @@ from celeste.diagnostics.inspection import (
     CognitiveEventPage,
 )
 
+from celeste.lab.comparison import (
+    ComparisonService,
+    ComparisonResult,
+)
+
+from celeste.lab.replay import ReplayUnavailableError
+from celeste.lab.source import ReplaySourceReader
+
 from celeste.providers import LLMProvider
 from celeste.providers.catalog import ModelCatalog
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
@@ -65,6 +73,10 @@ class CognitionUnavailableError(RuntimeError):
     pass
 
 
+class LabPermissionError(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class ChatMessage:
 
@@ -89,12 +101,14 @@ class ApplicationRuntime:
         assistant_factory: Callable[[User], Celeste],
         trace_reader: TraceReader | None = None,
         inference_settings: InferenceSettingsService | None = None,
+        comparison_service: ComparisonService | None = None,
     ) -> None:
 
         self._user_service = user_service
         self._assistant_factory = assistant_factory
         self._trace_reader = trace_reader
         self._inference_settings = inference_settings
+        self._comparison_service = comparison_service
 
         self._session: UserSession | None = None
 
@@ -477,6 +491,87 @@ class ApplicationRuntime:
 
             return service.update(payload)
 
+    def _require_lab(
+        self,
+        expected_user_id: str,
+    ) -> tuple[UserSession, ComparisonService]:
+
+        session = self._require_session(
+            expected_user_id
+        )
+
+        if self._comparison_service is None:
+
+            raise ReplayUnavailableError(
+                "Experimental laboratory is unavailable"
+            )
+
+        if not session.user.is_admin:
+
+            raise LabPermissionError(
+                "An active administrator is required"
+            )
+
+        return session, self._comparison_service
+
+    async def run_comparison(
+        self,
+        expected_user_id: str,
+        run_id: str,
+        turn_id: str,
+        call_id: str,
+        models: list[str],
+    ) -> ComparisonResult:
+
+        async with self._lock:
+
+            session, service = self._require_lab(
+                expected_user_id
+            )
+
+            if self._trace_reader is None:
+
+                raise ReplayUnavailableError(
+                    "Cognitive trace reader is unavailable"
+                )
+
+            reader = ReplaySourceReader(
+                self._trace_reader
+            )
+
+            source = await asyncio.to_thread(
+                reader.get,
+                session.user.id,
+                run_id,
+                turn_id,
+                call_id,
+            )
+
+            await session.assistant.flush_learning()
+
+            return await service.compare(
+                source,
+                models,
+            )
+
+    async def get_experiment(
+        self,
+        expected_user_id: str,
+        experiment_id: str,
+    ) -> dict[str, Any]:
+
+        async with self._lock:
+
+            session, service = self._require_lab(
+                expected_user_id
+            )
+
+            return await asyncio.to_thread(
+                service.get_experiment,
+                session.user.id,
+                experiment_id,
+            )
+
     async def respond(
         self,
         message: str,
@@ -523,12 +618,19 @@ def create_runtime(
     learning_provider: LLMProvider | None = None,
     *,
     inference_settings: InferenceSettingsService | None = None,
+    comparison_service: ComparisonService | None = None,
 ) -> ApplicationRuntime:
 
     if inference_settings is not None and not settings.is_dev:
 
         raise ValueError(
             "Inference settings management is only enabled in DEV"
+        )
+
+    if comparison_service is not None and not settings.is_dev:
+
+        raise ValueError(
+            "Experimental laboratory is only enabled in DEV"
         )
 
     database = CentralDatabase(
@@ -568,6 +670,7 @@ def create_runtime(
         user_service=user_service,
         assistant_factory=assistant_factory,
         inference_settings=inference_settings,
+        comparison_service=comparison_service,
         trace_reader=(
             TraceReader(settings.trace_dir)
             if settings.is_dev

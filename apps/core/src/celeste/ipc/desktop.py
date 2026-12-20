@@ -7,6 +7,7 @@ from celeste.config.settings import Settings, load_settings
 from celeste.diagnostics.logging import configure_logging
 
 from celeste.application.runtime import create_runtime
+from celeste.lab.comparison import ComparisonService
 
 from celeste.application.inference_settings import (
     InferenceSettingsService,
@@ -53,6 +54,7 @@ def create_desktop_server(
         embeddings,
         learning_provider=providers.learning,
         inference_settings=inference_settings,
+        comparison_service=ComparisonService(settings),
     )
 
     return create_application_server(runtime)
