@@ -12,6 +12,12 @@ from celeste.config.inference_store import (
 )
 
 
+from celeste.providers.catalog import (
+    ModelCatalog,
+    OllamaModelCatalog,
+)
+
+
 class InferenceSettingsUnavailableError(RuntimeError):
     pass
 
@@ -119,6 +125,14 @@ class InferenceSettingsService:
             active=self._active,
             saved=saved,
         )
+
+    async def list_models(self) -> ModelCatalog:
+
+        catalog = OllamaModelCatalog(
+            host=self._active.host
+        )
+
+        return await catalog.list_models()
 
     def update(
         self,

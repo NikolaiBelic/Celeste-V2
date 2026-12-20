@@ -25,6 +25,7 @@ from celeste.diagnostics.inspection import (
 )
 
 from celeste.providers import LLMProvider
+from celeste.providers.catalog import ModelCatalog
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 
 from celeste.storage.central import CentralDatabase
@@ -448,6 +449,19 @@ class ApplicationRuntime:
             )
 
             return service.get()
+
+    async def list_inference_models(
+        self,
+        expected_user_id: str,
+    ) -> ModelCatalog:
+
+        async with self._lock:
+
+            service = self._require_inference_settings(
+                expected_user_id
+            )
+
+            return await service.list_models()
 
     async def update_inference_settings(
         self,

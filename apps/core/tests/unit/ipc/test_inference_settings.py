@@ -438,3 +438,128 @@ def test_prod_rejects_settings_management(
         )
 
     assert not settings.data_dir.exists()
+
+@pytest.mark.asyncio
+async def test_lists_installed_models(
+    configuration,
+    monkeypatch,
+):
+
+    from unittest.mock import AsyncMock
+
+    from celeste.providers.catalog import (
+        InstalledModel,
+        ModelCatalog,
+    )
+
+    runtime, store = configuration
+
+    admin = await select_admin(runtime)
+
+    catalog = ModelCatalog(
+        provider="ollama",
+        host="http://localhost:11434",
+        models=(
+            InstalledModel(
+                name="gemma4:12b",
+                size_bytes=8000000000,
+                parameter_size="12B",
+                quantization="Q4_K_M",
+                capabilities=("completion",),
+                selectable=True,
+            ),
+        ),
+    )
+
+    service = AsyncMock()
+
+    service.list_models.return_value = catalog
+
+    monkeypatch.setattr(
+        "celeste.application.inference_settings.OllamaModelCatalog",
+        Mock(return_value=service),
+    )
+
+    server = create_application_server(runtime)
+
+    response = await call(
+        server,
+        "inference.models.list",
+        {"user_id": admin.id},
+    )
+
+    assert response["result"] == catalog.to_dict()
+
+    assert not store.path.exists()
+
+    await server.close()
+
+
+@pytest.mark.asyncio
+async def test_non_admin_cannot_list_models(
+    configuration,
+):
+
+    runtime, store = configuration
+
+    await select_admin(runtime)
+
+    user = await runtime.register_user("Pablo")
+
+    await runtime.select_user(user.id)
+
+    server = create_application_server(runtime)
+
+    response = await call(
+        server,
+        "inference.models.list",
+        {"user_id": user.id},
+    )
+
+    assert response["error"]["code"] == "FORBIDDEN"
+
+    await server.close()
+
+
+@pytest.mark.asyncio
+async def test_unavailable_catalog_returns_ipc_error(
+    configuration,
+    monkeypatch,
+):
+
+    from unittest.mock import AsyncMock
+
+    from celeste.providers.catalog import (
+        ModelCatalogUnavailableError,
+    )
+
+    runtime, store = configuration
+
+    admin = await select_admin(runtime)
+
+    service = AsyncMock()
+
+    service.list_models.side_effect = (
+        ModelCatalogUnavailableError(
+            "Catalog unavailable"
+        )
+    )
+
+    monkeypatch.setattr(
+        "celeste.application.inference_settings.OllamaModelCatalog",
+        Mock(return_value=service),
+    )
+
+    server = create_application_server(runtime)
+
+    response = await call(
+        server,
+        "inference.models.list",
+        {"user_id": admin.id},
+    )
+
+    assert response["error"]["code"] == (
+        "MODEL_CATALOG_UNAVAILABLE"
+    )
+
+    await server.close()

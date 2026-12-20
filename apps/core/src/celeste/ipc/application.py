@@ -14,6 +14,10 @@ from celeste.application.inference_settings import (
     InferenceSettingsPermissionError,
 )
 
+from celeste.providers.catalog import (
+    ModelCatalogUnavailableError,
+)
+
 from celeste.users.models import User
 
 from celeste.ipc.server import (
@@ -101,6 +105,9 @@ class ApplicationHandlers:
 
         return {
             "application.status": self.status,
+            "inference.models.list": (
+                self.list_inference_models
+            ),
             "inference.settings.get": (
                 self.get_inference_settings
             ),
@@ -147,6 +154,22 @@ class ApplicationHandlers:
                 self._runtime.active_user
             ),
         }
+
+    async def list_inference_models(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        user_id = _require_string_param(
+            params,
+            "user_id",
+        )
+
+        return await self._inference_settings_request(
+            self._runtime.list_inference_models(
+                expected_user_id=user_id
+            )
+        )
 
     async def get_inference_settings(
         self,
@@ -227,6 +250,13 @@ class ApplicationHandlers:
 
             raise IpcMethodError(
                 "FORBIDDEN",
+                str(error),
+            ) from error
+
+        except ModelCatalogUnavailableError as error:
+
+            raise IpcMethodError(
+                "MODEL_CATALOG_UNAVAILABLE",
                 str(error),
             ) from error
 
