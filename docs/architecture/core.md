@@ -22,9 +22,12 @@ La aplicación de escritorio constituye la interfaz prioritaria. El core podrá 
 
 | Módulo | Responsabilidad |
 |---|---|
+| `application` | Runtime de aplicación y composición del asistente. |
 | `config` | Configuración y entornos. |
 | `core` | Orquestación cognitiva del asistente. |
+| `diagnostics` | Trazas cognitivas, inspección y logging técnico. |
 | `embeddings` | Generación, almacenamiento, indexación y operaciones vectoriales. |
+| `ipc` | Comunicación local mediante JSON Lines. |
 | `memory` | Gestión del ciclo de vida de memorias individuales. |
 | `memory.episodic` | Persistencia y recuperación de experiencias conversacionales. |
 | `memory.semantic` | Extracción, aprendizaje y recuperación de observaciones. |
@@ -113,17 +116,36 @@ Los entornos utilizan el mismo código con almacenamiento independiente.
 
 La interfaz utiliza Tauri, Rust, React y TypeScript.
 
-El frontend no accede directamente a SQLite ni implementa lógica cognitiva.
+El frontend no accede directamente a SQLite ni implementa
+lógica cognitiva.
 
-La comunicación con Python se realizará mediante una interfaz de aplicación y un transporte local independiente.
+ApplicationRuntime centraliza las operaciones de aplicación
+y el ciclo de vida de la sesión activa.
 
-La integración persistente del proceso Python está pendiente de implementación.
+Rust gestiona un proceso Python persistente mediante
+un transporte local JSON Lines.
+
+El protocolo permite operaciones de sistema, gestión de
+usuarios, conversación e inspección.
+
+El cierre ordenado espera las operaciones pendientes y
+el aprendizaje semántico antes de detener el core.
+
+La interfaz incorpora inspectores de memoria episódica,
+memoria semántica, evidencias e interacciones cognitivas.
+
+La integración de escritorio permanece restringida a DEV.
 
 ## 10. Validación
 
-Estado a 18 de diciembre de 2026:
+Estado a 20 de diciembre de 2026:
 
-- 613 tests automatizados superados.
+- 951 tests automatizados Python superados.
+- 39 tests automatizados Rust superados.
+- Compilación TypeScript y build del frontend correctos.
+- Comunicación persistente entre Tauri y Python validada.
+- Diagnóstico cognitivo e inspectores implementados.
+- Exportación de trazas reales validada.
 - Validación real con Gemma 4 12B y BGE-M3.
 - Aprendizaje y recuperación semántica automática.
 - Recuperación episódica y semántica independiente.
@@ -140,12 +162,15 @@ Estado a 18 de diciembre de 2026:
 - Las puntuaciones RRF no representan probabilidades de relevancia.
 - No existe todavía aprendizaje retrospectivo automático.
 - El aprendizaje fallido no dispone de un sistema automático de reintentos.
-- Las trazas cognitivas estructuradas están pendientes.
+- La calidad de recuperación y aprendizaje requiere evaluación adicional.
+- La distribución multiplataforma de escritorio está pendiente.
+- El laboratorio de replay y comparación de modelos está pendiente.
 
 ## 12. Evolución prevista
 
-- Interfaz de escritorio funcional.
-- Inspector de memoria y laboratorio de modelos.
+- Laboratorio de modelos y replay experimental.
+- Evaluación y mejora de los algoritmos cognitivos.
+- Distribución e instalación multiplataforma.
 - Memoria consolidada y dreaming.
 - Herramientas, permisos y seguridad.
 - Reconocimiento de voz y participación multiusuario.
@@ -156,3 +181,4 @@ La implementación de nuevos componentes estará condicionada por necesidades fu
 ## 13. Documentación relacionada
 
 - [Arquitectura de la base de datos](database.md)
+- [Arquitectura de diagnóstico](diagnostics.md)
