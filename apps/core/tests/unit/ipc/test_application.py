@@ -30,6 +30,14 @@ from celeste.memory.semantic.learning_repository import (
     LearningRepository,
 )
 
+from celeste.memory.semantic.repository import (
+    SemanticRepository,
+)
+
+from celeste.memory.semantic.embedding_repository import (
+    SemanticEmbeddingRepository,
+)
+
 
 @pytest.fixture
 def runtime(tmp_path):
@@ -632,6 +640,535 @@ async def test_ipc_inspection_rejects_missing_params(
     response = await call(
         server,
         "memory.episodic.list",
+        params,
+    )
+
+    assert response["error"]["code"] == (
+        "INVALID_PARAMS"
+    )
+
+    await server.close()
+
+def semantic_params(user_id, **overrides):
+
+    return {
+        "user_id": user_id,
+        "limit": 50,
+        "before_id": None,
+        **overrides,
+    }
+
+
+def evidence_params(user_id, **overrides):
+
+    return {
+        "user_id": user_id,
+        "observation_id": 1,
+        "limit": 50,
+        "after_id": None,
+        **overrides,
+    }
+
+
+@pytest.mark.asyncio
+async def test_ipc_serializes_semantic_inspection(
+    runtime,
+    tmp_path,
+):
+
+    user = await runtime.register_initial_admin(
+        "Nico"
+    )
+
+    await runtime.select_user(user.id)
+
+    database = MemoryDatabase(
+        tmp_path / "dev" / "memories" / f"{user.id}.db",
+        user.id,
+    )
+
+    message_id = EpisodicRepository(
+        database
+    ).add_message(
+        "user",
+        "Mi perra se llama Kenya.",
+    )
+
+    result = LearningRepository(
+        database
+    ).record_result(
+        message_id,
+        "La perra del usuario se llama Kenya.",
+    )
+
+    observation_id = result[
+        "semantic_observations_id"
+    ]
+
+    SemanticEmbeddingRepository(database).save(
+        observation_id,
+        "bge-m3",
+        [0.1, 0.2, 0.3],
+    )
+
+    server = create_application_server(runtime)
+
+    requests = [
+        {
+            "id": "semantic",
+            "method": "memory.semantic.list",
+            "params": semantic_params(user.id),
+        },
+        {
+            "id": "evidence",
+            "method": "memory.semantic.evidence",
+            "params": evidence_params(
+                user.id,
+                observation_id=observation_id,
+            ),
+        },
+    ]
+
+    output = StringIO()
+
+    await serve_async(
+        StringIO(
+            "".join(
+                json.dumps(payload) + "\n"
+                for payload in requests
+            )
+        ),
+        output,
+        server,
+    )
+
+    responses = [
+        json.loads(line)
+        for line in output.getvalue().splitlines()
+    ]
+
+    assert len(responses) == 2
+
+    assert responses[0]["id"] == "semantic"
+    assert responses[1]["id"] == "evidence"
+
+    page = responses[0]["result"]
+
+    assert page["user_id"] == user.id
+    assert page["total"] == 1
+
+    observation = page["observations"][0]
+
+    assert observation["id"] == observation_id
+    assert observation["evidence_count"] == 1
+
+    assert observation["content"] == (
+        "La perra del usuario se llama Kenya."
+    )
+
+    assert observation["learning_source"]["message_id"] == (
+        message_id
+    )
+
+    embedding = observation["embeddings"][0]
+
+    assert embedding["model"] == "bge-m3"
+    assert embedding["dimensions"] == 3
+    assert "vector" not in embedding
+
+    evidence = responses[1]["result"]
+
+    assert evidence["user_id"] == user.id
+    assert evidence["observation_id"] == observation_id
+    assert evidence["total"] == 1
+
+    assert evidence["messages"][0]["id"] == message_id
+
+    assert evidence["messages"][0]["content"] == (
+        "Mi perra se llama Kenya."
+    )
+
+
+@pytest.mark.asyncio
+async def test_ipc_semantic_pagination(
+    runtime,
+    tmp_path,
+):
+
+    user = await runtime.register_initial_admin(
+        "Nico"
+    )
+
+    await runtime.select_user(user.id)
+
+    database = MemoryDatabase(
+        tmp_path / "dev" / "memories" / f"{user.id}.db",
+        user.id,
+    )
+
+    repository = SemanticRepository(database)
+
+    first_id = repository.add_observation(
+        "Primera observación."
+    )
+
+    second_id = repository.add_observation(
+        "Segunda observación."
+    )
+
+    server = create_application_server(runtime)
+
+    first = await call(
+        server,
+        "memory.semantic.list",
+        semantic_params(
+            user.id,
+            limit=1,
+        ),
+    )
+
+    page = first["result"]
+
+    assert page["total"] == 2
+
+    assert page["observations"][0]["id"] == second_id
+
+    assert page["next_before_id"] == second_id
+
+    second = await call(
+        server,
+        "memory.semantic.list",
+        semantic_params(
+            user.id,
+            limit=1,
+            before_id=page["next_before_id"],
+        ),
+    )
+
+    assert second["result"]["observations"][0]["id"] == (
+        first_id
+    )
+
+    assert second["result"]["next_before_id"] is None
+
+    await server.close()
+
+
+@pytest.mark.asyncio
+async def test_ipc_evidence_pagination(
+    runtime,
+    tmp_path,
+):
+
+    user = await runtime.register_initial_admin(
+        "Nico"
+    )
+
+    await runtime.select_user(user.id)
+
+    database = MemoryDatabase(
+        tmp_path / "dev" / "memories" / f"{user.id}.db",
+        user.id,
+    )
+
+    episodic = EpisodicRepository(database)
+
+    ids = [
+        episodic.add_message(
+            "user",
+            f"Mensaje {index}",
+        )
+        for index in range(2)
+    ]
+
+    observation_id = SemanticRepository(
+        database
+    ).add_observation(
+        "Observación de prueba.",
+        evidence_message_ids=ids,
+    )
+
+    server = create_application_server(runtime)
+
+    first = await call(
+        server,
+        "memory.semantic.evidence",
+        evidence_params(
+            user.id,
+            observation_id=observation_id,
+            limit=1,
+        ),
+    )
+
+    page = first["result"]
+
+    assert page["total"] == 2
+    assert page["messages"][0]["id"] == ids[0]
+    assert page["next_after_id"] == ids[0]
+
+    second = await call(
+        server,
+        "memory.semantic.evidence",
+        evidence_params(
+            user.id,
+            observation_id=observation_id,
+            limit=1,
+            after_id=page["next_after_id"],
+        ),
+    )
+
+    assert second["result"]["messages"][0]["id"] == ids[1]
+
+    assert second["result"]["next_after_id"] is None
+
+    await server.close()
+
+
+@pytest.mark.asyncio
+async def test_ipc_semantic_unknown_observation(
+    runtime,
+):
+
+    user = await runtime.register_initial_admin(
+        "Nico"
+    )
+
+    await runtime.select_user(user.id)
+
+    server = create_application_server(runtime)
+
+    response = await call(
+        server,
+        "memory.semantic.evidence",
+        evidence_params(
+            user.id,
+            observation_id=999,
+        ),
+    )
+
+    assert response["error"]["code"] == "NOT_FOUND"
+    assert "result" not in response
+
+    await server.close()
+
+
+@pytest.mark.parametrize(
+    ("method", "parameter_factory"),
+    [
+        ("memory.semantic.list", semantic_params),
+        ("memory.semantic.evidence", evidence_params),
+    ],
+)
+@pytest.mark.asyncio
+async def test_ipc_semantic_requires_active_user(
+    runtime,
+    method,
+    parameter_factory,
+):
+
+    user = await runtime.register_initial_admin(
+        "Nico"
+    )
+
+    server = create_application_server(runtime)
+
+    response = await call(
+        server,
+        method,
+        parameter_factory(user.id),
+    )
+
+    assert response["error"]["code"] == (
+        "NO_ACTIVE_USER"
+    )
+
+    assert "result" not in response
+
+    await server.close()
+
+
+@pytest.mark.parametrize(
+    ("method", "parameter_factory"),
+    [
+        ("memory.semantic.list", semantic_params),
+        ("memory.semantic.evidence", evidence_params),
+    ],
+)
+@pytest.mark.asyncio
+async def test_ipc_semantic_rejects_session_mismatch(
+    runtime,
+    method,
+    parameter_factory,
+):
+
+    first = await runtime.register_initial_admin(
+        "Nico"
+    )
+
+    await runtime.select_user(first.id)
+
+    second = await runtime.register_user(
+        "Pablo"
+    )
+
+    server = create_application_server(runtime)
+
+    response = await call(
+        server,
+        method,
+        parameter_factory(second.id),
+    )
+
+    assert response["error"]["code"] == (
+        "SESSION_MISMATCH"
+    )
+
+    assert "result" not in response
+
+    await server.close()
+
+
+@pytest.mark.parametrize(
+    ("method", "parameter_factory", "overrides"),
+    [
+        (
+            "memory.semantic.list",
+            semantic_params,
+            {"limit": 0},
+        ),
+        (
+            "memory.semantic.list",
+            semantic_params,
+            {"limit": 201},
+        ),
+        (
+            "memory.semantic.list",
+            semantic_params,
+            {"before_id": 2**63},
+        ),
+        (
+            "memory.semantic.list",
+            semantic_params,
+            {"user_id": ""},
+        ),
+        (
+            "memory.semantic.list",
+            semantic_params,
+            {"unexpected": True},
+        ),
+        (
+            "memory.semantic.evidence",
+            evidence_params,
+            {"observation_id": 0},
+        ),
+        (
+            "memory.semantic.evidence",
+            evidence_params,
+            {"observation_id": True},
+        ),
+        (
+            "memory.semantic.evidence",
+            evidence_params,
+            {"observation_id": 2**63},
+        ),
+        (
+            "memory.semantic.evidence",
+            evidence_params,
+            {"after_id": -1},
+        ),
+        (
+            "memory.semantic.evidence",
+            evidence_params,
+            {"limit": "10"},
+        ),
+        (
+            "memory.semantic.evidence",
+            evidence_params,
+            {"user_id": 123},
+        ),
+        (
+            "memory.semantic.evidence",
+            evidence_params,
+            {"unexpected": True},
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_ipc_semantic_rejects_invalid_params(
+    runtime,
+    method,
+    parameter_factory,
+    overrides,
+):
+
+    user = await runtime.register_initial_admin(
+        "Nico"
+    )
+
+    await runtime.select_user(user.id)
+
+    server = create_application_server(runtime)
+
+    params = parameter_factory(user.id)
+    params.update(overrides)
+
+    response = await call(
+        server,
+        method,
+        params,
+    )
+
+    assert response["error"]["code"] == (
+        "INVALID_PARAMS"
+    )
+
+    assert "result" not in response
+
+    health = await call(
+        server,
+        "system.health",
+    )
+
+    assert health["result"]["status"] == "ok"
+
+    await server.close()
+
+
+@pytest.mark.parametrize(
+    ("method", "parameter_factory", "missing"),
+    [
+        ("memory.semantic.list", semantic_params, "user_id"),
+        ("memory.semantic.list", semantic_params, "limit"),
+        ("memory.semantic.list", semantic_params, "before_id"),
+        ("memory.semantic.evidence", evidence_params, "user_id"),
+        ("memory.semantic.evidence", evidence_params, "observation_id"),
+        ("memory.semantic.evidence", evidence_params, "limit"),
+        ("memory.semantic.evidence", evidence_params, "after_id"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_ipc_semantic_rejects_missing_params(
+    runtime,
+    method,
+    parameter_factory,
+    missing,
+):
+
+    user = await runtime.register_initial_admin(
+        "Nico"
+    )
+
+    await runtime.select_user(user.id)
+
+    server = create_application_server(runtime)
+
+    params = parameter_factory(user.id)
+
+    del params[missing]
+
+    response = await call(
+        server,
+        method,
         params,
     )
 

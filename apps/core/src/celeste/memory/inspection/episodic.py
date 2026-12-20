@@ -4,19 +4,20 @@ from typing import Literal
 
 from celeste.memory.database import MemoryDatabase
 
+from celeste.embeddings.repository import EmbeddingSource
 
-MAX_PAGE_SIZE = 200
+from celeste.memory.inspection.common import (
+    MAX_PAGE_SIZE,
+    MessageRole,
+    EmbeddingMetadata,
+    validate_page_limit,
+    validate_cursor,
+    read_embedding_metadata,
+)
 
-MessageRole = Literal["user", "assistant"]
+
+
 LearningOutcome = Literal["LEARNED", "SKIPPED"]
-
-
-@dataclass(frozen=True, slots=True)
-class EmbeddingMetadata:
-
-    model: str
-    dimensions: int
-    created_at: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,22 +65,8 @@ class EpisodicInspector:
         role: MessageRole | None = None,
     ) -> EpisodicInspectionPage:
 
-        if (
-            type(limit) is not int
-            or not 1 <= limit <= MAX_PAGE_SIZE
-        ):
-            raise ValueError(
-                f"Page limit must be between "
-                f"1 and {MAX_PAGE_SIZE}"
-            )
-
-        if before_id is not None and (
-            type(before_id) is not int
-            or not 1 <= before_id <= 2**63 - 1
-        ):
-            raise ValueError(
-                "Cursor must be a positive integer"
-            )
+        validate_page_limit(limit)
+        validate_cursor(before_id)
 
         if role not in (None, "user", "assistant"):
             raise ValueError(
@@ -150,54 +137,11 @@ class EpisodicInspector:
 
             rows = rows[:limit]
 
-            embeddings: dict[
-                int,
-                list[EmbeddingMetadata],
-            ] = {
-                row["id"]: []
-                for row in rows
-            }
-
-            if rows:
-
-                message_ids = [
-                    row["id"]
-                    for row in rows
-                ]
-
-                placeholders = ", ".join(
-                    "?"
-                    for _ in message_ids
-                )
-
-                embedding_rows = connection.execute(
-                    f"""
-                    SELECT
-                        episodic_messages_id,
-                        model,
-                        dimensions,
-                        created_at
-                    FROM episodic_embeddings
-                    WHERE episodic_messages_id
-                        IN ({placeholders})
-                    ORDER BY
-                        episodic_messages_id ASC,
-                        model ASC
-                    """,
-                    message_ids,
-                ).fetchall()
-
-                for embedding in embedding_rows:
-
-                    embeddings[
-                        embedding["episodic_messages_id"]
-                    ].append(
-                        EmbeddingMetadata(
-                            model=embedding["model"],
-                            dimensions=embedding["dimensions"],
-                            created_at=embedding["created_at"],
-                        )
-                    )
+            embeddings = read_embedding_metadata(
+                connection,
+                EmbeddingSource.EPISODIC,
+                [row["id"] for row in rows],
+            )
 
             messages = []
 

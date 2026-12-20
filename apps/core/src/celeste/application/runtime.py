@@ -28,6 +28,13 @@ from celeste.memory.inspection.episodic import (
 )
 
 
+from celeste.memory.inspection.semantic import (
+    SemanticInspector,
+    SemanticInspectionPage,
+    EvidencePage,
+)
+
+
 MAX_HISTORY_LIMIT = 200
 
 
@@ -271,6 +278,56 @@ class ApplicationRuntime:
                 before_id=before_id,
                 role=role,
             )
+
+
+    async def inspect_semantic_memory(
+        self,
+        expected_user_id: str,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+    ) -> SemanticInspectionPage:
+
+        async with self._lock:
+
+            session = self._require_session(
+                expected_user_id
+            )
+
+            inspector = SemanticInspector(
+                session.assistant.repository.database
+            )
+
+            return inspector.get_page(
+                limit=limit,
+                before_id=before_id,
+            )
+
+    async def inspect_semantic_evidence(
+        self,
+        expected_user_id: str,
+        observation_id: int,
+        *,
+        limit: int = 50,
+        after_id: int | None = None,
+    ) -> EvidencePage:
+
+        async with self._lock:
+
+            session = self._require_session(
+                expected_user_id
+            )
+
+            inspector = SemanticInspector(
+                session.assistant.repository.database
+            )
+
+            return inspector.get_evidence_page(
+                observation_id,
+                limit=limit,
+                after_id=after_id,
+            )
+
 
     async def respond(
         self,

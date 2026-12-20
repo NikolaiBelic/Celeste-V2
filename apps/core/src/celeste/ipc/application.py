@@ -106,6 +106,12 @@ class ApplicationHandlers:
             "memory.episodic.list": (
                 self.list_episodic_memory
             ),
+            "memory.semantic.list": (
+                self.list_semantic_memory
+            ),
+            "memory.semantic.evidence": (
+                self.list_semantic_evidence
+            ),
         }
 
     async def status(
@@ -359,6 +365,123 @@ class ApplicationHandlers:
 
             raise IpcMethodError(
                 "INVALID_PARAMS",
+                str(error),
+            ) from error
+
+        return asdict(page)
+
+    async def list_semantic_memory(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "limit",
+            "before_id",
+        }:
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: "
+                "user_id, limit, before_id",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        try:
+
+            page = (
+                await self._runtime.inspect_semantic_memory(
+                    expected_user_id=user_id,
+                    limit=params["limit"],
+                    before_id=params["before_id"],
+                )
+            )
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        except ValueError as error:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                str(error),
+            ) from error
+
+        return asdict(page)
+
+    async def list_semantic_evidence(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "observation_id",
+            "limit",
+            "after_id",
+        }:
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: "
+                "user_id, observation_id, limit, after_id",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        try:
+
+            page = (
+                await self._runtime.inspect_semantic_evidence(
+                    expected_user_id=user_id,
+                    observation_id=params["observation_id"],
+                    limit=params["limit"],
+                    after_id=params["after_id"],
+                )
+            )
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        except ValueError as error:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                str(error),
+            ) from error
+
+        except LookupError as error:
+
+            raise IpcMethodError(
+                "NOT_FOUND",
                 str(error),
             ) from error
 
