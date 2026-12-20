@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from time import perf_counter
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 
 from celeste.diagnostics.context import get_current_trace
@@ -28,6 +28,52 @@ def inference_scope(purpose: str) -> Iterator[None]:
         _current_purpose.reset(token)
 
 
+class InferenceEventSink(Protocol):
+
+    def emit(
+        self,
+        event: str,
+        payload: dict[str, Any],
+    ) -> object:
+        ...
+
+
+_current_inference_sink: ContextVar[
+    InferenceEventSink | None
+] = ContextVar(
+    "celeste_current_inference_sink",
+    default=None,
+)
+
+
+@contextmanager
+def inference_capture_scope(
+    sink: InferenceEventSink,
+) -> Iterator[None]:
+
+    if get_current_trace() is not None:
+
+        raise RuntimeError(
+            "Cannot capture an experiment inside a cognitive trace"
+        )
+
+    if _current_inference_sink.get() is not None:
+
+        raise RuntimeError(
+            "An inference capture is already active"
+        )
+
+    token = _current_inference_sink.set(sink)
+
+    try:
+
+        yield
+
+    finally:
+
+        _current_inference_sink.reset(token)
+
+
 class InferenceTrace:
 
     def __init__(
@@ -37,7 +83,13 @@ class InferenceTrace:
         model: str,
     ) -> None:
 
-        self._trace = get_current_trace()
+        capture = _current_inference_sink.get()
+
+        self._trace = (
+            capture
+            if capture is not None
+            else get_current_trace()
+        )
         self._category = category
         self._duration_ms = None
 
