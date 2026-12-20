@@ -1,0 +1,77 @@
+.memory-inspector {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 1rem;
+}
+
+.memory-inspector-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex-shrink: 0;
+  gap: 0.4rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.memory-inspector-tabs button {
+  padding: 0.55rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  cursor: pointer;
+}
+
+.memory-inspector-tabs button.active {
+  background: rgba(var(--celeste-accent-rgb), 0.08);
+  border-color: rgba(var(--celeste-accent-rgb), 0.25);
+  color: var(--celeste-accent);
+}
+
+.memory-inspector-tabs button:focus-visible {
+  outline: 1px solid var(--celeste-accent);
+  outline-offset: 2px;
+}
+
+.memory-inspector-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.semantic-observation-id {
+  color: var(--celeste-accent);
+  font-weight: 600;
+}
+
+.semantic-evidence-button {
+  width: 100%;
+  margin-top: 0.75rem;
+  text-align: left;
+}
+
+.semantic-observation-summary {
+  flex-shrink: 0;
+  max-height: 35%;
+  overflow-y: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--celeste-accent);
+  border-radius: 0.3rem;
+  background: rgba(var(--celeste-accent-rgb), 0.035);
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a #0a0a0a;
+}
+
+.semantic-observation-summary p {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

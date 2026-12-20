@@ -16,7 +16,7 @@ import { useCoreLifecycle } from "./application/useCoreLifecycle";
 
 import { SessionPanel } from "./components/session/SessionPanel";
 import { ChatPanel } from "./components/chat/ChatPanel";
-import { EpisodicInspectorPanel } from "./components/inspection/EpisodicInspectorPanel";
+import { MemoryInspectorPanel } from "./components/inspection/MemoryInspectorPanel";
 
 
 type DebugEvent = {
@@ -317,7 +317,7 @@ function App() {
 
           {debugOpen && debugTab === "memory" && (
 
-            <EpisodicInspectorPanel
+            <MemoryInspectorPanel
               key={activeUser?.id ?? "no-user"}
               user={activeUser}
               disabled={lifecycle.isClosing || chat.isSending}

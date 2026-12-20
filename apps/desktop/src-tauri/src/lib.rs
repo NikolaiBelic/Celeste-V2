@@ -361,6 +361,8 @@ pub fn run() {
             chat_history,
             chat_respond,
             inspection::memory_episodic_list,
+            inspection::memory_semantic_list,
+            inspection::memory_semantic_evidence,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
