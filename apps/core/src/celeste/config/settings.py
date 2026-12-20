@@ -1,6 +1,6 @@
 import os
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -9,6 +9,11 @@ from dotenv import load_dotenv
 from celeste.config.inference import (
     InferenceConfig,
     OllamaInferenceConfig,
+)
+
+
+from celeste.config.inference_store import (
+    InferenceConfigStore,
 )
 
 
@@ -54,6 +59,14 @@ class Settings:
         )
 
         return self.data_dir / filename
+
+    @property
+    def settings_dir(self) -> Path:
+        return self.data_dir / "settings"
+
+    @property
+    def inference_path(self) -> Path:
+        return self.settings_dir / "inference.json"
 
     @property
     def memory_dir(self) -> Path:
@@ -111,8 +124,17 @@ def load_settings() -> Settings:
             "Invalid CELESTE_TRACE_ENABLED value"
         )
 
-    return Settings(
+    settings = Settings(
         environment=environment,
         data_dir=data_root / environment,
         trace_enabled=trace_setting in ("true", "1"),
+    )
+
+    store = InferenceConfigStore(
+        settings.inference_path
+    )
+
+    return replace(
+        settings,
+        inference=store.load(),
     )
