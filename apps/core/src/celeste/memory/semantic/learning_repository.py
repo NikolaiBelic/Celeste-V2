@@ -1,5 +1,7 @@
 import sqlite3
 
+from celeste.diagnostics.context import get_user_trace
+
 from contextlib import closing
 from datetime import datetime, timezone
 
@@ -83,72 +85,111 @@ class LearningRepository:
                 )
 
                 if existing is not None:
-                    return existing
 
-                message = connection.execute(
-                    """
-                    SELECT role
-                    FROM episodic_messages
-                    WHERE id = ?
-                    """,
-                    (message_id,),
-                ).fetchone()
-
-                if message is None:
-
-                    raise ValueError(
-                        "Source message not found"
-                    )
-
-                if message["role"] != "user":
-
-                    raise ValueError(
-                        "Learning requires a user message"
-                    )
-
-                observation_id = None
-
-                if observation is None:
-
-                    outcome = "SKIPPED"
+                    result = existing
 
                 else:
 
-                    observation_id = insert_observation(
-                        connection,
-                        observation,
-                        evidence_message_ids=[
+                    message = connection.execute(
+                        """
+                        SELECT role
+                        FROM episodic_messages
+                        WHERE id = ?
+                        """,
+                        (message_id,),
+                    ).fetchone()
+
+                    if message is None:
+
+                        raise ValueError(
+                            "Source message not found"
+                        )
+
+                    if message["role"] != "user":
+
+                        raise ValueError(
+                            "Learning requires a user message"
+                        )
+
+                    observation_id = None
+
+                    if observation is None:
+
+                        outcome = "SKIPPED"
+
+                    else:
+
+                        observation_id = insert_observation(
+                            connection,
+                            observation,
+                            evidence_message_ids=[
+                                message_id,
+                            ],
+                        )
+
+                        outcome = "LEARNED"
+
+                    processed_at = datetime.now(
+                        timezone.utc
+                    ).isoformat()
+
+                    connection.execute(
+                        """
+                        INSERT INTO semantic_learning_results (
+                            episodic_messages_id,
+                            semantic_observations_id,
+                            outcome,
+                            processed_at
+                        )
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (
                             message_id,
-                        ],
+                            observation_id,
+                            outcome,
+                            processed_at,
+                        ),
                     )
 
-                    outcome = "LEARNED"
+                    result = {
+                        "episodic_messages_id": message_id,
+                        "semantic_observations_id": observation_id,
+                        "outcome": outcome,
+                        "processed_at": processed_at,
+                    }
 
-                processed_at = datetime.now(
-                    timezone.utc
-                ).isoformat()
 
-                connection.execute(
-                    """
-                    INSERT INTO semantic_learning_results (
-                        episodic_messages_id,
-                        semantic_observations_id,
-                        outcome,
-                        processed_at
-                    )
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (
-                        message_id,
-                        observation_id,
-                        outcome,
-                        processed_at,
-                    ),
+        trace = get_user_trace(
+            self.database.user_id
+        )
+
+        if trace is not None:
+
+            if existing is not None:
+
+                trace.emit(
+                    "learning.persistence.reused",
+                    {
+                        "message_id": message_id,
+                        "discarded_candidate": observation,
+                        "result": result,
+                    },
                 )
 
-                return {
-                    "episodic_messages_id": message_id,
-                    "semantic_observations_id": observation_id,
-                    "outcome": outcome,
-                    "processed_at": processed_at,
-                }
+            else:
+
+                trace.emit(
+                    "learning.persistence.completed",
+                    {
+                        "message_id": message_id,
+                        "result": result,
+                        "observation": observation,
+                        "evidence_message_ids": (
+                            [message_id]
+                            if observation_id is not None
+                            else []
+                        ),
+                    },
+                )
+
+        return result

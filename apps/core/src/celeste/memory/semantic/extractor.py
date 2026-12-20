@@ -1,4 +1,7 @@
 from collections.abc import Sequence
+from time import perf_counter
+
+from celeste.diagnostics.context import emit_trace
 
 from celeste.providers.base import LLMProvider
 from celeste.memory.semantic.prompts import (
@@ -101,14 +104,76 @@ class SemanticExtractor:
             context,
         )
 
-        raw = await self.provider.chat([
+        messages = [
             {
                 "role": "user",
                 "content": prompt,
             }
-        ])
+        ]
+
+        emit_trace(
+            "learning.extraction.started",
+            {
+                "message_id": message["id"],
+                "context_message_ids": [
+                    previous["id"]
+                    for previous in context
+                ],
+                "messages": messages,
+            },
+        )
+
+        started = perf_counter()
+
+        try:
+
+            raw = await self.provider.chat(messages)
+
+        except Exception as error:
+
+            emit_trace(
+                "learning.extraction.failed",
+                {
+                    "message_id": message["id"],
+                    "reason": "provider_error",
+                    "error_type": type(error).__name__,
+                    "error": str(error),
+                    "duration_ms": (
+                        perf_counter() - started
+                    ) * 1000,
+                },
+            )
+
+            raise
+
+        emit_trace(
+            "learning.extraction.response",
+            {
+                "message_id": message["id"],
+                "raw": (
+                    raw
+                    if isinstance(raw, str)
+                    else None
+                ),
+                "response_type": type(raw).__name__,
+                "duration_ms": (
+                    perf_counter() - started
+                ) * 1000,
+            },
+        )
 
         if not isinstance(raw, str):
+
+            emit_trace(
+                "learning.extraction.decision",
+                {
+                    "message_id": message["id"],
+                    "outcome": "REJECTED",
+                    "reason": "invalid_response_type",
+                    "observation": None,
+                },
+            )
+
             raise ValueError(
                 "Invalid semantic extraction response"
             )
@@ -116,11 +181,33 @@ class SemanticExtractor:
         observation = raw.strip()
 
         if not observation:
+
+            emit_trace(
+                "learning.extraction.decision",
+                {
+                    "message_id": message["id"],
+                    "outcome": "REJECTED",
+                    "reason": "empty_response",
+                    "observation": None,
+                },
+            )
+
             raise ValueError(
                 "Empty semantic extraction response"
             )
 
         if observation.upper().rstrip(".") == "NADA":
+
+            emit_trace(
+                "learning.extraction.decision",
+                {
+                    "message_id": message["id"],
+                    "outcome": "SKIPPED",
+                    "reason": "no_information_token",
+                    "observation": None,
+                },
+            )
+
             return None
 
         lines = observation.splitlines()
@@ -130,8 +217,28 @@ class SemanticExtractor:
             and lines[0].strip().upper().rstrip(".") == "NADA"
         ):
 
+            emit_trace(
+                "learning.extraction.decision",
+                {
+                    "message_id": message["id"],
+                    "outcome": "REJECTED",
+                    "reason": "conflicting_response",
+                    "observation": None,
+                },
+            )
+
             raise ValueError(
                 "Conflicting semantic extraction response"
             )
+
+        emit_trace(
+            "learning.extraction.decision",
+            {
+                "message_id": message["id"],
+                "outcome": "ACCEPTED",
+                "reason": "non_empty_observation",
+                "observation": observation,
+            },
+        )
 
         return observation
