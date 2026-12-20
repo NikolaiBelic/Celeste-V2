@@ -81,6 +81,10 @@ class Settings:
         return self.log_dir / "cognitive"
 
     @property
+    def experiments_dir(self) -> Path:
+        return self.data_dir / "experiments"
+
+    @property
     def backup_dir(self) -> Path:
         return self.data_dir / "backups"
 
