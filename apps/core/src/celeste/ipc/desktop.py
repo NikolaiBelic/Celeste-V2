@@ -27,7 +27,7 @@ def create_desktop_server(
         model="gemma4:12b",
         think=False,
         temperature=0.7,
-        num_ctx=4096,
+        num_ctx=8192,
         keep_alive="10m",
     )
 
@@ -36,7 +36,7 @@ def create_desktop_server(
         model="gemma4:12b",
         think=False,
         temperature=0,
-        num_ctx=4096,
+        num_ctx=8192,
         num_predict=2048,
         keep_alive="10m",
     )
