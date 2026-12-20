@@ -17,6 +17,7 @@ import { useCoreLifecycle } from "./application/useCoreLifecycle";
 import { SessionPanel } from "./components/session/SessionPanel";
 import { ChatPanel } from "./components/chat/ChatPanel";
 import { MemoryInspectorPanel } from "./components/inspection/MemoryInspectorPanel";
+import { CognitiveInspectorPanel } from "./components/inspection/CognitiveInspectorPanel";
 
 
 type DebugEvent = {
@@ -26,7 +27,7 @@ type DebugEvent = {
 };
 
 
-type DebugTab = "all" | "system" | "chat" | "memory";
+type DebugTab = "all" | "system" | "chat" | "memory" | "cognition";
 
 
 type CoreConnection =
@@ -288,6 +289,15 @@ function App() {
           </button>
 
           <button
+            className={debugTab === "cognition" ? "active" : ""}
+            type="button"
+            aria-pressed={debugTab === "cognition"}
+            onClick={() => setDebugTab("cognition")}
+          >
+            COGNITION
+          </button>
+
+          <button
             className={debugTab === "system" ? "active" : ""}
             type="button"
             aria-pressed={debugTab === "system"}
@@ -325,7 +335,19 @@ function App() {
 
           )}
 
-          {debugTab !== "chat" && debugTab !== "memory" && (
+          {debugOpen && debugTab === "cognition" && (
+
+            <CognitiveInspectorPanel
+              key={activeUser?.id ?? "no-user"}
+              user={activeUser}
+              disabled={lifecycle.isClosing || chat.isSending}
+            />
+
+          )}
+
+          {debugTab !== "chat"
+            && debugTab !== "memory"
+            && debugTab !== "cognition" && (
 
             <>
               <SessionPanel

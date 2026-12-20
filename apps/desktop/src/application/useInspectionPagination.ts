@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 
 
-type PageLoader<T> = (
-  cursor: number | null,
+type Cursor = string | number;
+
+type PageLoader<T, C extends Cursor> = (
+  cursor: C | null,
 ) => Promise<T>;
 
-
-type CursorReader<T> = (
+type CursorReader<T, C extends Cursor> = (
   page: T,
-) => number | null;
+) => C | null;
 
 
 type InspectionState<T> =
@@ -19,24 +20,27 @@ type InspectionState<T> =
   | { status: "error"; message: string };
 
 
-type StoredResult<T> = {
-  loader: PageLoader<T>;
-  cursors: (number | null)[];
+type StoredResult<T, C extends Cursor> = {
+  loader: PageLoader<T, C>;
+  cursors: (C | null)[];
   state: InspectionState<T>;
 };
 
 
-export function useInspectionPagination<T>(
-  loader: PageLoader<T> | null,
-  readNextCursor: CursorReader<T>,
+export function useInspectionPagination<
+  T,
+  C extends Cursor = number
+>(
+  loader: PageLoader<T, C> | null,
+  readNextCursor: CursorReader<T, C>,
   enabled: boolean,
 ) {
 
   const [cursors, setCursors] =
-    useState<(number | null)[]>([null]);
+    useState<(C | null)[]>([null]);
 
   const [stored, setStored] =
-    useState<StoredResult<T> | null>(null);
+    useState<StoredResult<T, C> | null>(null);
 
 
   useEffect(() => {
@@ -50,7 +54,7 @@ export function useInspectionPagination<T>(
     setStored(null);
 
     async function load(
-      currentLoader: PageLoader<T>,
+      currentLoader: PageLoader<T, C>,
     ) {
 
       try {
