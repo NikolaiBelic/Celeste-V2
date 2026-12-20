@@ -1,3 +1,5 @@
+from celeste.diagnostics.inference import inference_scope
+
 from collections.abc import Sequence
 from time import perf_counter
 
@@ -127,7 +129,8 @@ class SemanticExtractor:
 
         try:
 
-            raw = await self.provider.chat(messages)
+            with inference_scope("semantic_learning"):
+                raw = await self.provider.chat(messages)
 
         except Exception as error:
 

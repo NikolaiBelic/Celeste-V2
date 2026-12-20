@@ -1,62 +1,21 @@
-import asyncio
 import logging
 
-from time import perf_counter
-from uuid import uuid4
 
 from ollama import AsyncClient
 
-from celeste.diagnostics.context import get_current_trace
+from celeste.diagnostics.inference import InferenceTrace
+
+from celeste.diagnostics.metrics import (
+    read_integer as _read_integer,
+    read_text as _read_text,
+    milliseconds as _milliseconds,
+    tokens_per_second as _tokens_per_second,
+)
 
 from .base import LLMProvider, Message
 
 
 logger = logging.getLogger(__name__)
-
-
-def _read_integer(value) -> int | None:
-
-    if type(value) is int and value >= 0:
-
-        return value
-
-    return None
-
-
-def _read_text(value) -> str | None:
-
-    if isinstance(value, str):
-
-        return value
-
-    return None
-
-
-def _milliseconds(value) -> float | None:
-
-    duration = _read_integer(value)
-
-    if duration is None:
-
-        return None
-
-    return duration / 1_000_000
-
-
-def _tokens_per_second(
-    tokens: int | None,
-    duration_ms: float | None,
-) -> float | None:
-
-    if (
-        tokens is None
-        or duration_ms is None
-        or duration_ms <= 0
-    ):
-
-        return None
-
-    return tokens * 1000 / duration_ms
 
 
 class OllamaProvider(LLMProvider):
@@ -178,22 +137,16 @@ class OllamaProvider(LLMProvider):
 
             request["keep_alive"] = self.keep_alive
 
-        trace = get_current_trace()
-
-        call_id = (
-            str(uuid4())
-            if trace is not None
-            else None
+        call = InferenceTrace(
+            category="llm",
+            provider="ollama",
+            model=self.model,
         )
 
-        if trace is not None:
+        if call.enabled:
 
-            trace.emit(
-                "llm.request",
+            call.request(
                 {
-                    "call_id": call_id,
-                    "provider": "ollama",
-                    "model": self.model,
                     "messages": messages,
                     "think": self.think,
                     "options": options,
@@ -201,54 +154,12 @@ class OllamaProvider(LLMProvider):
                 },
             )
 
-        started = perf_counter()
-
-        try:
+        with call.transport():
 
             response = await self._client.chat(
                 **request
             )
 
-        except asyncio.CancelledError:
-
-            if trace is not None:
-
-                trace.emit(
-                    "llm.cancelled",
-                    {
-                        "call_id": call_id,
-                        "provider": "ollama",
-                        "model": self.model,
-                        "duration_ms": (
-                            perf_counter() - started
-                        ) * 1000,
-                    },
-                )
-
-            raise
-
-        except Exception as error:
-
-            if trace is not None:
-
-                trace.emit(
-                    "llm.error",
-                    {
-                        "call_id": call_id,
-                        "provider": "ollama",
-                        "model": self.model,
-                        "error_type": type(error).__name__,
-                        "duration_ms": (
-                            perf_counter() - started
-                        ) * 1000,
-                    },
-                )
-
-            raise
-
-        duration_ms = (
-            perf_counter() - started
-        ) * 1000
 
         done_reason = getattr(
             response,
@@ -256,7 +167,7 @@ class OllamaProvider(LLMProvider):
             None,
         )
 
-        if trace is not None:
+        if call.enabled:
 
             content = _read_text(
                 getattr(
@@ -286,12 +197,8 @@ class OllamaProvider(LLMProvider):
 
                 outcome = "accepted"
 
-            trace.emit(
-                "llm.response",
+            call.response(
                 {
-                    "call_id": call_id,
-                    "provider": "ollama",
-                    "model": self.model,
                     "response_model": _read_text(
                         getattr(
                             response,
@@ -305,7 +212,6 @@ class OllamaProvider(LLMProvider):
                         done_reason
                     ),
                     "outcome": outcome,
-                    "duration_ms": duration_ms,
                     "metrics": self._response_metrics(
                         response
                     ),

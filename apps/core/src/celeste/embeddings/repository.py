@@ -6,6 +6,8 @@ from enum import Enum
 
 from celeste.memory.database import MemoryDatabase
 
+from celeste.diagnostics.context import get_user_trace
+
 
 class EmbeddingSource(Enum):
 
@@ -122,6 +124,31 @@ class EmbeddingRepositoryBase:
                     raise ValueError(
                         self._not_found_message
                     )
+
+        trace = get_user_trace(
+            self.database.user_id
+        )
+
+        if trace is not None:
+
+            trace.emit(
+                "embeddings.persistence.completed",
+                {
+                    "source": self._source.name.lower(),
+                    "entity_id": entity_id,
+                    "model": model,
+                    "dimensions": dimensions,
+                    "storage_type": "float32",
+                    "storage_bytes": len(binary_vector),
+                    "vector": list(
+                        struct.unpack(
+                            f"<{dimensions}f",
+                            binary_vector,
+                        )
+                    ),
+                    "created_at": created_at,
+                },
+            )
 
     def _get(
         self,

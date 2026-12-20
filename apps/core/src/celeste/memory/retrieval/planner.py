@@ -1,3 +1,5 @@
+from celeste.diagnostics.inference import inference_scope
+
 
 import json
 import logging
@@ -144,16 +146,17 @@ class QueryPlanner:
 
         try:
 
-            response = await self.provider.chat([
-                {
-                    "role": "system",
-                    "content": SYSTEM_PROMPT,
-                },
-                {
-                    "role": "user",
-                    "content": query,
-                },
-            ])
+            with inference_scope("query_planning"):
+                response = await self.provider.chat([
+                    {
+                        "role": "system",
+                        "content": SYSTEM_PROMPT,
+                    },
+                    {
+                        "role": "user",
+                        "content": query,
+                    },
+                ])
 
             data = parse_plan_response(response)
 

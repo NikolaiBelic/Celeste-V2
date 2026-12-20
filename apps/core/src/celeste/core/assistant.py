@@ -1,3 +1,5 @@
+from celeste.diagnostics.inference import inference_scope
+
 import asyncio
 import json
 import logging
@@ -526,7 +528,8 @@ class Celeste:
 
         generation_started = perf_counter()
 
-        response = await self.provider.chat(messages)
+        with inference_scope("conversation"):
+            response = await self.provider.chat(messages)
 
         emit_trace(
             "generation.completed",
