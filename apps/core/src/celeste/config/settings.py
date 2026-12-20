@@ -1,10 +1,15 @@
 import os
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
+
+from celeste.config.inference import (
+    InferenceConfig,
+    OllamaInferenceConfig,
+)
 
 
 Environment = Literal["dev", "prod"]
@@ -19,6 +24,10 @@ class Settings:
     data_dir: Path
 
     trace_enabled: bool = False
+
+    inference: InferenceConfig = field(
+        default_factory=OllamaInferenceConfig
+    )
 
     def __post_init__(self) -> None:
 

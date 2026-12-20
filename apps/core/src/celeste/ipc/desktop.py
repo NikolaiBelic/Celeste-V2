@@ -8,7 +8,7 @@ from celeste.diagnostics.logging import configure_logging
 
 from celeste.application.runtime import create_runtime
 
-from celeste.providers import create_provider
+from celeste.application.inference import build_inference_providers
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 
 from celeste.ipc.application import create_application_server
@@ -24,23 +24,8 @@ def create_desktop_server(
             "Desktop integration is currently available only in DEV"
         )
 
-    provider = create_provider(
-        "ollama",
-        model="gemma4:12b",
-        think=False,
-        temperature=0.7,
-        num_ctx=8192,
-        keep_alive="10m",
-    )
-
-    learning_provider = create_provider(
-        "ollama",
-        model="gemma4:12b",
-        think=False,
-        temperature=0,
-        num_ctx=8192,
-        num_predict=2048,
-        keep_alive="10m",
+    providers = build_inference_providers(
+        settings.inference
     )
 
     embeddings = OllamaEmbeddingProvider(
@@ -49,9 +34,9 @@ def create_desktop_server(
 
     runtime = create_runtime(
         settings,
-        provider,
+        providers.conversation,
         embeddings,
-        learning_provider=learning_provider,
+        learning_provider=providers.learning,
     )
 
     return create_application_server(runtime)
