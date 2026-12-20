@@ -9,6 +9,7 @@ from celeste.application.factory import build_assistant
 
 from celeste.config.settings import Settings
 from celeste.core.assistant import Celeste
+from celeste.diagnostics.tracing import TraceRecorder
 
 from celeste.providers import LLMProvider
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
@@ -393,12 +394,19 @@ def create_runtime(
         memory_manager,
     )
 
+    trace_recorder = (
+        TraceRecorder(settings.trace_dir)
+        if settings.trace_enabled
+        else None
+    )
+
     assistant_factory = partial(
         build_assistant,
         memory_manager=memory_manager,
         provider=provider,
         embeddings=embeddings,
         learning_provider=learning_provider,
+        trace_recorder=trace_recorder,
     )
 
     return ApplicationRuntime(

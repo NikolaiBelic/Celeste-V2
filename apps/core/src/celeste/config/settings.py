@@ -18,6 +18,16 @@ class Settings:
     environment: Environment
     data_dir: Path
 
+    trace_enabled: bool = False
+
+    def __post_init__(self) -> None:
+
+        if self.trace_enabled and not self.is_dev:
+
+            raise ValueError(
+                "Cognitive tracing is only available in DEV"
+            )
+
     @property
     def is_dev(self) -> bool:
         return self.environment == "dev"
@@ -43,6 +53,10 @@ class Settings:
     @property
     def log_dir(self) -> Path:
         return self.data_dir / "logs"
+
+    @property
+    def trace_dir(self) -> Path:
+        return self.log_dir / "cognitive"
 
     @property
     def backup_dir(self) -> Path:
@@ -73,7 +87,23 @@ def load_settings() -> Settings:
         )
     ).expanduser().resolve()
 
+    trace_setting = os.getenv(
+        "CELESTE_TRACE_ENABLED", "false"
+    ).strip().lower()
+
+    if trace_setting not in (
+        "true",
+        "false",
+        "1",
+        "0",
+    ):
+
+        raise ValueError(
+            "Invalid CELESTE_TRACE_ENABLED value"
+        )
+
     return Settings(
         environment=environment,
         data_dir=data_root / environment,
+        trace_enabled=trace_setting in ("true", "1"),
     )

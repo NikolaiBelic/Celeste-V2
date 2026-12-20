@@ -1,4 +1,5 @@
 from celeste.core.assistant import Celeste
+from celeste.diagnostics.tracing import TraceRecorder
 from celeste.providers import LLMProvider
 from celeste.users.models import User
 
@@ -40,6 +41,8 @@ def build_assistant(
     provider: LLMProvider,
     embeddings: OllamaEmbeddingProvider,
     learning_provider: LLMProvider | None = None,
+    *,
+    trace_recorder: TraceRecorder | None = None,
 ) -> Celeste:
 
     database = memory_manager.for_user(user.id)
@@ -131,4 +134,5 @@ def build_assistant(
         semantic_memory=semantic_memory,
         semantic_memory_limit=5,
         learning=learning,
+        trace_recorder=trace_recorder,
     )

@@ -2,6 +2,14 @@ import asyncio
 import json
 import logging
 
+from time import perf_counter
+
+from celeste.diagnostics.context import (
+    trace_scope,
+    emit_trace,
+)
+from celeste.diagnostics.tracing import TraceRecorder
+
 from celeste.providers import LLMProvider, Message
 from celeste.embeddings.query import QueryEmbedding
 from celeste.memory.episodic.repository import EpisodicRepository
@@ -27,6 +35,8 @@ class Celeste:
         semantic_memory: SemanticRecall | None = None,
         semantic_memory_limit: int = 5,
         learning: LearningService | None = None,
+        *,
+        trace_recorder: TraceRecorder | None = None,
     ) -> None:
 
         self.provider = provider
@@ -39,6 +49,7 @@ class Celeste:
         self.semantic_memory = semantic_memory
         self.semantic_memory_limit = semantic_memory_limit
         self.learning = learning
+        self.trace_recorder = trace_recorder
         self._learning_task: asyncio.Task | None = None
 
     @property
@@ -185,10 +196,31 @@ class Celeste:
         if self.learning is None:
             return
 
+        started = perf_counter()
+
+        emit_trace(
+            "learning.started",
+            {"message_id": message_id},
+        )
+
         try:
 
             result = await self.learning.learn(
                 message_id
+            )
+
+            emit_trace(
+                "learning.completed",
+                {
+                    "message_id": message_id,
+                    "outcome": result["outcome"],
+                    "observation_id": result.get(
+                        "semantic_observations_id"
+                    ),
+                    "duration_ms": (
+                        perf_counter() - started
+                    ) * 1000,
+                },
             )
 
             logger.debug(
@@ -199,7 +231,32 @@ class Celeste:
                 result["outcome"],
             )
 
-        except Exception:
+        except asyncio.CancelledError:
+
+            emit_trace(
+                "learning.cancelled",
+                {
+                    "message_id": message_id,
+                    "duration_ms": (
+                        perf_counter() - started
+                    ) * 1000,
+                },
+            )
+
+            raise
+
+        except Exception as error:
+
+            emit_trace(
+                "learning.failed",
+                {
+                    "message_id": message_id,
+                    "error_type": type(error).__name__,
+                    "duration_ms": (
+                        perf_counter() - started
+                    ) * 1000,
+                },
+            )
 
             logger.exception(
                 "Semantic learning failed | "
@@ -225,10 +282,78 @@ class Celeste:
 
         self._validate_components()
 
+        trace = (
+            self.trace_recorder.start_turn(self.user_id)
+            if self.trace_recorder is not None
+            else None
+        )
+
+        with trace_scope(trace):
+
+            started = perf_counter()
+
+            emit_trace(
+                "turn.started",
+                {"message": message},
+            )
+
+            try:
+
+                response = await self._respond(message)
+
+            except asyncio.CancelledError:
+
+                emit_trace(
+                    "turn.cancelled",
+                    {
+                        "duration_ms": (
+                            perf_counter() - started
+                        ) * 1000,
+                    },
+                )
+
+                raise
+
+            except Exception as error:
+
+                emit_trace(
+                    "turn.failed",
+                    {
+                        "error_type": type(error).__name__,
+                        "duration_ms": (
+                            perf_counter() - started
+                        ) * 1000,
+                    },
+                )
+
+                raise
+
+            emit_trace(
+                "turn.completed",
+                {
+                    "duration_ms": (
+                        perf_counter() - started
+                    ) * 1000,
+                },
+            )
+
+            return response
+
+
+    async def _respond(self, message: str) -> str:
+
         await self.flush_learning()
 
         stored_messages = self.repository.get_recent_messages(
             limit=self.context_limit,
+        )
+
+        emit_trace(
+            "context.recent",
+            {
+                "limit": self.context_limit,
+                "messages": stored_messages,
+            },
         )
 
         messages: list[Message] = []
@@ -362,28 +487,74 @@ class Celeste:
             "content": message,
         })
 
+        emit_trace(
+            "generation.started",
+            {
+                "provider": type(self.provider).__name__,
+                "messages": messages,
+            },
+        )
+
+        generation_started = perf_counter()
+
         response = await self.provider.chat(messages)
+
+        emit_trace(
+            "generation.completed",
+            {
+                "response": response,
+                "duration_ms": (
+                    perf_counter() - generation_started
+                ) * 1000,
+            },
+        )
 
         message_id = self.repository.add_message(
             "user",
             message,
         )
 
-        self.repository.add_message(
+        assistant_message_id = self.repository.add_message(
             "assistant",
             response,
+        )
+
+        emit_trace(
+            "episodic.persisted",
+            {
+                "user_message_id": message_id,
+                "assistant_message_id": assistant_message_id,
+            },
         )
 
         if self.indexer is not None:
 
             try:
 
+                emit_trace(
+                    "indexing.started",
+                    {"message_id": message_id},
+                )
+
                 await self.indexer.index(
                     message_id,
                     message,
                 )
 
-            except Exception:
+                emit_trace(
+                    "indexing.completed",
+                    {"message_id": message_id},
+                )
+
+            except Exception as error:
+
+                emit_trace(
+                    "indexing.failed",
+                    {
+                        "message_id": message_id,
+                        "error_type": type(error).__name__,
+                    },
+                )
 
                 logger.exception(
                     "Failed to index message %s | User=%s",
@@ -393,8 +564,20 @@ class Celeste:
 
         if self.learning is not None:
 
+            emit_trace(
+                "learning.scheduled",
+                {"message_id": message_id},
+            )
+
             self._learning_task = asyncio.create_task(
                 self._learn(message_id)
+            )
+
+        else:
+
+            emit_trace(
+                "learning.disabled",
+                {"message_id": message_id},
             )
 
         return response
