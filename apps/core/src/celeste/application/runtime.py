@@ -3,9 +3,16 @@ import asyncio
 from dataclasses import dataclass
 from functools import partial
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 
 from celeste.application.factory import build_assistant
+
+from celeste.application.inference_settings import (
+    InferenceSettingsService,
+    InferenceSettingsStatus,
+    InferenceSettingsUnavailableError,
+    InferenceSettingsPermissionError,
+)
 
 from celeste.config.settings import Settings
 from celeste.core.assistant import Celeste
@@ -80,11 +87,13 @@ class ApplicationRuntime:
         user_service: UserService,
         assistant_factory: Callable[[User], Celeste],
         trace_reader: TraceReader | None = None,
+        inference_settings: InferenceSettingsService | None = None,
     ) -> None:
 
         self._user_service = user_service
         self._assistant_factory = assistant_factory
         self._trace_reader = trace_reader
+        self._inference_settings = inference_settings
 
         self._session: UserSession | None = None
 
@@ -404,6 +413,56 @@ class ApplicationRuntime:
                 after_index=after_index,
             )
 
+    def _require_inference_settings(
+        self,
+        expected_user_id: str,
+    ) -> InferenceSettingsService:
+
+        session = self._require_session(
+            expected_user_id
+        )
+
+        if self._inference_settings is None:
+
+            raise InferenceSettingsUnavailableError(
+                "Inference settings are unavailable"
+            )
+
+        if not session.user.is_admin:
+
+            raise InferenceSettingsPermissionError(
+                "An active administrator is required"
+            )
+
+        return self._inference_settings
+
+    async def get_inference_settings(
+        self,
+        expected_user_id: str,
+    ) -> InferenceSettingsStatus:
+
+        async with self._lock:
+
+            service = self._require_inference_settings(
+                expected_user_id
+            )
+
+            return service.get()
+
+    async def update_inference_settings(
+        self,
+        expected_user_id: str,
+        payload: dict[str, Any],
+    ) -> InferenceSettingsStatus:
+
+        async with self._lock:
+
+            service = self._require_inference_settings(
+                expected_user_id
+            )
+
+            return service.update(payload)
+
     async def respond(
         self,
         message: str,
@@ -448,7 +507,15 @@ def create_runtime(
     provider: LLMProvider,
     embeddings: OllamaEmbeddingProvider,
     learning_provider: LLMProvider | None = None,
+    *,
+    inference_settings: InferenceSettingsService | None = None,
 ) -> ApplicationRuntime:
+
+    if inference_settings is not None and not settings.is_dev:
+
+        raise ValueError(
+            "Inference settings management is only enabled in DEV"
+        )
 
     database = CentralDatabase(
         settings.database_path
@@ -486,6 +553,7 @@ def create_runtime(
     return ApplicationRuntime(
         user_service=user_service,
         assistant_factory=assistant_factory,
+        inference_settings=inference_settings,
         trace_reader=(
             TraceReader(settings.trace_dir)
             if settings.is_dev

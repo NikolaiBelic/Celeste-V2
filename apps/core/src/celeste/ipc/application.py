@@ -9,6 +9,11 @@ from celeste.application.runtime import (
     CognitionUnavailableError,
 )
 
+from celeste.application.inference_settings import (
+    InferenceSettingsUnavailableError,
+    InferenceSettingsPermissionError,
+)
+
 from celeste.users.models import User
 
 from celeste.ipc.server import (
@@ -96,6 +101,12 @@ class ApplicationHandlers:
 
         return {
             "application.status": self.status,
+            "inference.settings.get": (
+                self.get_inference_settings
+            ),
+            "inference.settings.update": (
+                self.update_inference_settings
+            ),
             "users.list": self.list_users,
             "users.select": self.select_user,
             "users.register_initial_admin": (
@@ -136,6 +147,104 @@ class ApplicationHandlers:
                 self._runtime.active_user
             ),
         }
+
+    async def get_inference_settings(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        user_id = _require_string_param(
+            params,
+            "user_id",
+        )
+
+        return await self._inference_settings_request(
+            self._runtime.get_inference_settings(
+                expected_user_id=user_id
+            )
+        )
+
+    async def update_inference_settings(
+        self,
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        if set(params) != {
+            "user_id",
+            "config",
+        }:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Expected parameters: user_id, config",
+            )
+
+        user_id = _read_string_param(
+            params,
+            "user_id",
+        )
+
+        config = params["config"]
+
+        if not isinstance(config, dict):
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                "Configuration must be an object",
+            )
+
+        return await self._inference_settings_request(
+            self._runtime.update_inference_settings(
+                expected_user_id=user_id,
+                payload=config,
+            )
+        )
+
+    @staticmethod
+    async def _inference_settings_request(
+        operation,
+    ) -> dict[str, Any]:
+
+        try:
+
+            status = await operation
+
+        except NoActiveUserError as error:
+
+            raise IpcMethodError(
+                "NO_ACTIVE_USER",
+                str(error),
+            ) from error
+
+        except SessionMismatchError as error:
+
+            raise IpcMethodError(
+                "SESSION_MISMATCH",
+                str(error),
+            ) from error
+
+        except InferenceSettingsPermissionError as error:
+
+            raise IpcMethodError(
+                "FORBIDDEN",
+                str(error),
+            ) from error
+
+        except InferenceSettingsUnavailableError as error:
+
+            raise IpcMethodError(
+                "SETTINGS_UNAVAILABLE",
+                str(error),
+            ) from error
+
+        except ValueError as error:
+
+            raise IpcMethodError(
+                "INVALID_PARAMS",
+                str(error),
+            ) from error
+
+        return status.to_dict()
 
     async def list_users(
         self,

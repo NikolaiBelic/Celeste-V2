@@ -8,6 +8,14 @@ from celeste.diagnostics.logging import configure_logging
 
 from celeste.application.runtime import create_runtime
 
+from celeste.application.inference_settings import (
+    InferenceSettingsService,
+)
+
+from celeste.config.inference_store import (
+    InferenceConfigStore,
+)
+
 from celeste.application.inference import build_inference_providers
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 
@@ -24,6 +32,13 @@ def create_desktop_server(
             "Desktop integration is currently available only in DEV"
         )
 
+    inference_settings = InferenceSettingsService(
+        active=settings.inference,
+        store=InferenceConfigStore(
+            settings.inference_path
+        ),
+    )
+
     providers = build_inference_providers(
         settings.inference
     )
@@ -37,6 +52,7 @@ def create_desktop_server(
         providers.conversation,
         embeddings,
         learning_provider=providers.learning,
+        inference_settings=inference_settings,
     )
 
     return create_application_server(runtime)
