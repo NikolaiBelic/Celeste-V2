@@ -1,0 +1,178 @@
+.inference-panel {
+  margin: 1.5rem 0;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.inference-panel h3 {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.inference-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.inference-refresh {
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  cursor: pointer;
+}
+
+.inference-refresh:hover:not(:disabled) {
+  color: var(--celeste-accent);
+}
+
+.inference-status {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.inference-status > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.inference-status span {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.inference-status strong {
+  font-size: 0.72rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.inference-notice,
+.inference-restart,
+.inference-error {
+  font-size: 0.7rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.inference-notice {
+  color: var(--text-muted);
+}
+
+.inference-restart {
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  border-radius: 0.35rem;
+  padding: 0.65rem;
+  background: rgba(251, 191, 36, 0.055);
+}
+
+.inference-error {
+  color: #fca5a5;
+}
+
+.inference-form fieldset {
+  display: grid;
+  gap: 0.85rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.inference-form label {
+  display: grid;
+  gap: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.inference-form input:not([type="checkbox"]),
+.inference-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: #111;
+  color: var(--text);
+  color-scheme: dark;
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.inference-form input[readonly] {
+  color: var(--text-muted);
+}
+
+.inference-form input:focus-visible,
+.inference-form select:focus-visible,
+.inference-panel button:focus-visible {
+  outline: 1px solid var(--celeste-accent);
+  outline-offset: 2px;
+}
+
+.inference-form .inference-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.inference-checkbox input {
+  accent-color: var(--celeste-accent);
+}
+
+.inference-model-info {
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+}
+
+.inference-model-meta,
+.inference-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.inference-model-meta {
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  margin-bottom: 0.6rem;
+}
+
+.inference-capabilities span {
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.58rem;
+}
+
+.inference-save {
+  margin-top: 0.3rem;
+  padding: 0.7rem;
+  border: 1px solid rgba(var(--celeste-accent-rgb), 0.5);
+  border-radius: 0.35rem;
+  color: var(--celeste-accent);
+  background: rgba(var(--celeste-accent-rgb), 0.08);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.inference-panel button:disabled,
+.inference-panel fieldset:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

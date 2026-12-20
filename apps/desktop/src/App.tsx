@@ -15,6 +15,7 @@ import { useChat } from "./application/useChat";
 import { useCoreLifecycle } from "./application/useCoreLifecycle";
 
 import { SessionPanel } from "./components/session/SessionPanel";
+import { InferenceSettingsPanel } from "./components/settings/InferenceSettingsPanel";
 import { ChatPanel } from "./components/chat/ChatPanel";
 import { MemoryInspectorPanel } from "./components/inspection/MemoryInspectorPanel";
 import { CognitiveInspectorPanel } from "./components/inspection/CognitiveInspectorPanel";
@@ -356,6 +357,16 @@ function App() {
                   lifecycle.isClosing || chat.isSending
                 }
               />
+
+              {debugOpen && debugTab === "system" && (
+
+                <InferenceSettingsPanel
+                  key={activeUser?.id ?? "no-user"}
+                  user={activeUser}
+                  disabled={lifecycle.isClosing || chat.isSending}
+                />
+
+              )}
 
               {visibleEvents.map((event) => (
 
