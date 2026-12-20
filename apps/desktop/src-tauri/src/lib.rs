@@ -1,3 +1,4 @@
+mod cognition;
 mod inspection;
 mod ipc;
 mod lifecycle;
@@ -363,6 +364,8 @@ pub fn run() {
             inspection::memory_episodic_list,
             inspection::memory_semantic_list,
             inspection::memory_semantic_evidence,
+            cognition::cognition_turns_list,
+            cognition::cognition_turns_get,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
