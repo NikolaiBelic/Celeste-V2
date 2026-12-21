@@ -4,7 +4,14 @@ import logging
 from dataclasses import asdict, dataclass
 from typing import Any
 
+import httpx
+
 from ollama import AsyncClient
+
+from celeste.config.inference import (
+    ThinkingControl,
+    validate_thinking,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -12,6 +19,14 @@ logger = logging.getLogger(__name__)
 
 class ModelCatalogUnavailableError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class ThinkingCapabilities:
+
+    values: tuple[ThinkingControl, ...]
+
+    default: ThinkingControl
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +43,8 @@ class InstalledModel:
     capabilities: tuple[str, ...]
 
     selectable: bool
+
+    thinking: ThinkingCapabilities | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +66,73 @@ class ModelCatalog:
                 for model in self.models
             ],
         }
+
+
+def _parse_thinking(raw) -> ThinkingCapabilities | None:
+
+    if not isinstance(raw, dict):
+        return None
+
+    values = raw.get("values")
+    default = raw.get("default")
+
+    if (
+        not isinstance(values, list)
+        or not values
+        or default is None
+    ):
+        return None
+
+    try:
+
+        for value in values:
+
+            if value is None:
+                return None
+
+            validate_thinking(value)
+
+        validate_thinking(default)
+
+    except ValueError:
+        return None
+
+    if len(set(values)) != len(values):
+        return None
+
+    if default not in values:
+        return None
+
+    return ThinkingCapabilities(
+        values=tuple(values),
+        default=default,
+    )
+
+
+async def _show_model(
+    host: str,
+    model: str,
+) -> dict:
+
+    async with httpx.AsyncClient(
+        timeout=5.0,
+        follow_redirects=False,
+        trust_env=False,
+    ) as client:
+
+        response = await client.post(
+            f"{host.rstrip('/')}/api/show",
+            json={"model": model},
+        )
+
+        response.raise_for_status()
+
+        data = response.json()
+
+        if not isinstance(data, dict):
+            raise ValueError("Invalid model metadata")
+
+        return data
 
 
 def _optional_text(value) -> str | None:
@@ -84,8 +168,8 @@ def _remote_hint(
         or normalized.endswith(":cloud")
         or bool(getattr(model, "remote_model", None))
         or bool(getattr(model, "remote_host", None))
-        or bool(getattr(details, "remote_model", None))
-        or bool(getattr(details, "remote_host", None))
+        or bool(details.get("remote_model"))
+        or bool(details.get("remote_host"))
     )
 
 
@@ -127,12 +211,13 @@ class OllamaModelCatalog:
                             "Model identifier is missing"
                         )
 
-                    details = await client.show(name)
+                    details = await _show_model(
+                        self.host,
+                        name,
+                    )
 
-                    raw_capabilities = getattr(
-                        details,
-                        "capabilities",
-                        None,
+                    raw_capabilities = details.get(
+                        "capabilities"
                     )
 
                     capabilities = tuple(
@@ -183,6 +268,9 @@ class OllamaModelCatalog:
                             ),
                             capabilities=capabilities,
                             selectable=selectable,
+                            thinking=_parse_thinking(
+                                details.get("thinking")
+                            ),
                         )
                     )
 

@@ -3,6 +3,11 @@ from dataclasses import dataclass
 
 from celeste.config.settings import Settings
 
+from celeste.config.inference import (
+    ThinkingControl,
+    validate_thinking,
+)
+
 from celeste.lab.replay import (
     ReplayRunner,
     ReplayResult,
@@ -40,6 +45,30 @@ class ComparisonResult:
             result.status == "failed"
             for result in self.results
         )
+
+
+def validate_comparison_thinking(
+    models: list[str],
+    thinking_by_model,
+) -> dict[str, ThinkingControl]:
+
+    if not isinstance(thinking_by_model, dict):
+
+        raise ValueError(
+            "Expected thinking configuration by model"
+        )
+
+    if set(thinking_by_model) != set(models):
+
+        raise ValueError(
+            "Thinking configuration must match selected models"
+        )
+
+    for value in thinking_by_model.values():
+
+        validate_thinking(value)
+
+    return dict(thinking_by_model)
 
 
 class ComparisonService:
@@ -136,9 +165,20 @@ class ComparisonService:
         self,
         source: ReplaySource,
         models: list[str],
+        *,
+        thinking_by_model: dict[str, ThinkingControl] | None = None,
     ) -> ComparisonResult:
 
         selected = self._validate_models(models)
+
+        overrides = (
+            validate_comparison_thinking(
+                models,
+                thinking_by_model,
+            )
+            if thinking_by_model is not None
+            else None
+        )
 
         # Reject invalid source requests before
         # starting any model.
@@ -152,9 +192,16 @@ class ComparisonService:
 
                 try:
 
+                    options = (
+                        {"think_override": overrides[model]}
+                        if overrides is not None
+                        else {}
+                    )
+
                     result = await self._runner.run(
                         source,
                         model=model,
+                        **options,
                     )
 
                 except Exception as error:

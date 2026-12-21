@@ -521,6 +521,8 @@ class ApplicationRuntime:
         turn_id: str,
         call_id: str,
         models: list[str],
+        *,
+        thinking_by_model: dict | None = None,
     ) -> ComparisonResult:
 
         async with self._lock:
@@ -549,9 +551,16 @@ class ApplicationRuntime:
 
             await session.assistant.flush_learning()
 
+            options = (
+                {"thinking_by_model": thinking_by_model}
+                if thinking_by_model is not None
+                else {}
+            )
+
             return await service.compare(
                 source,
                 models,
+                **options,
             )
 
     async def list_experiments(

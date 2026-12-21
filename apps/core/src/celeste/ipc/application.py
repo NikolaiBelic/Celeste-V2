@@ -20,6 +20,10 @@ from celeste.providers.catalog import (
 )
 
 from celeste.lab.replay import ReplayUnavailableError
+
+from celeste.lab.comparison import (
+    validate_comparison_thinking,
+)
 from celeste.lab.source import ReplaySourceNotFoundError
 from celeste.lab.validation import ExperimentIntegrityError
 
@@ -152,13 +156,18 @@ class ApplicationHandlers:
         params: dict[str, Any],
     ) -> dict[str, Any]:
 
-        if set(params) != {
+        required = {
             "user_id",
             "run_id",
             "turn_id",
             "call_id",
             "models",
-        }:
+        }
+
+        if (
+            not required.issubset(params)
+            or set(params) - required - {"thinking_by_model"}
+        ):
 
             raise IpcMethodError(
                 "INVALID_PARAMS",
@@ -205,6 +214,26 @@ class ApplicationHandlers:
                 "Expected unique, non-empty model identifiers",
             )
 
+        options = {}
+
+        if "thinking_by_model" in params:
+
+            try:
+
+                options["thinking_by_model"] = (
+                    validate_comparison_thinking(
+                        models,
+                        params["thinking_by_model"],
+                    )
+                )
+
+            except ValueError as error:
+
+                raise IpcMethodError(
+                    "INVALID_PARAMS",
+                    str(error),
+                ) from error
+
         comparison = await self._lab_request(
             self._runtime.run_comparison(
                 expected_user_id=user_id,
@@ -212,6 +241,7 @@ class ApplicationHandlers:
                 turn_id=turn_id,
                 call_id=call_id,
                 models=models,
+                **options,
             )
         )
 

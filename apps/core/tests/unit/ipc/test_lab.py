@@ -374,3 +374,61 @@ async def test_maps_experiment_integrity_error(runtime):
         response["error"]["code"]
         == "EXPERIMENT_INVALID"
     )
+
+
+@pytest.mark.asyncio
+async def test_passes_explicit_thinking(runtime):
+
+    params = run_params()
+
+    params["thinking_by_model"] = {
+        "gemma4:12b": False,
+    }
+
+    response = await call(
+        runtime,
+        "lab.experiments.run",
+        params,
+    )
+
+    assert "result" in response
+
+    runtime.run_comparison.assert_awaited_once_with(
+        expected_user_id=USER,
+        run_id=RUN,
+        turn_id=TURN,
+        call_id=CALL,
+        models=["gemma4:12b"],
+        thinking_by_model={"gemma4:12b": False},
+    )
+
+
+@pytest.mark.parametrize(
+    "thinking",
+    [
+        None,
+        [],
+        {},
+        {"gemma4:12b": 1},
+        {"gemma4:12b": "invalid"},
+    ],
+)
+@pytest.mark.asyncio
+async def test_rejects_invalid_thinking_params(
+    runtime,
+    thinking,
+):
+
+    params = run_params()
+
+    params["thinking_by_model"] = thinking
+
+    response = await call(
+        runtime,
+        "lab.experiments.run",
+        params,
+    )
+
+    assert response["error"]["code"] == "INVALID_PARAMS"
+
+    runtime.run_comparison.assert_not_awaited()

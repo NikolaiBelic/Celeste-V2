@@ -11,6 +11,7 @@ dependencies = [
     "dateparser>=1.5.1",
     "filelock>=4.7.0",
     "google-genai>=1.0.0",
+    "httpx>=0.28.1",
     "numpy>=2.5.5",
     "ollama>=0.6.2",
     "pydantic>=2.13.4",

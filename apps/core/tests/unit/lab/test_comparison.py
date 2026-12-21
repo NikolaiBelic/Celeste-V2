@@ -325,3 +325,61 @@ def test_rejects_prod(tmp_path):
     with pytest.raises(ReplayUnavailableError):
 
         ComparisonService(settings)
+
+
+@pytest.mark.asyncio
+async def test_compares_explicit_thinking(
+    settings,
+    source,
+    runner,
+):
+
+    def execute(source, model, think_override):
+
+        return result_for(source, model)
+
+    runner.run.side_effect = execute
+
+    comparison = await ComparisonService(settings).compare(
+        source,
+        ["gemma4:12b", "gpt-oss:20b"],
+        thinking_by_model={
+            "gemma4:12b": False,
+            "gpt-oss:20b": "low",
+        },
+    )
+
+    assert comparison.completed_count == 2
+
+    assert [
+        call.kwargs["think_override"]
+        for call in runner.run.await_args_list
+    ] == [False, "low"]
+
+
+@pytest.mark.parametrize(
+    "thinking",
+    [
+        {},
+        {"gemma4:12b": 1},
+        {"gemma4:12b": "invalid"},
+        {"gemma4:12b": False, "unknown": None},
+    ],
+)
+@pytest.mark.asyncio
+async def test_rejects_invalid_thinking_mapping(
+    settings,
+    source,
+    runner,
+    thinking,
+):
+
+    with pytest.raises(ValueError):
+
+        await ComparisonService(settings).compare(
+            source,
+            ["gemma4:12b"],
+            thinking_by_model=thinking,
+        )
+
+    runner.run.assert_not_awaited()

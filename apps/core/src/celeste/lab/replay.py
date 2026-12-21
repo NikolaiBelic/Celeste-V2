@@ -7,7 +7,10 @@ from celeste.application.inference_settings import (
     validate_desktop_inference,
 )
 
-from celeste.config.inference import OllamaInferenceConfig
+from celeste.config.inference import (
+    OllamaInferenceConfig,
+    validate_thinking,
+)
 from celeste.config.settings import Settings
 
 from celeste.diagnostics.inference import (
@@ -88,13 +91,23 @@ def prepare_ollama_request(
 
         prepared_messages.append(dict(message))
 
-    think = payload.get("think")
+    if "think" not in payload:
 
-    if type(think) is not bool:
+        raise InvalidReplaySourceError(
+            "Missing thinking configuration"
+        )
+
+    think = payload["think"]
+
+    try:
+
+        validate_thinking(think)
+
+    except ValueError as error:
 
         raise InvalidReplaySourceError(
             "Unsupported thinking configuration"
-        )
+        ) from error
 
     options = payload.get("options")
 
@@ -168,6 +181,37 @@ def prepare_ollama_request(
     return prepared_messages, prepared_options
 
 
+def resolve_replay_thinking(
+    requested,
+    metadata,
+    *,
+    explicit=False,
+):
+
+    validate_thinking(requested)
+
+    if requested is None:
+        return None
+
+    if metadata is None:
+
+        if explicit:
+
+            raise ReplayUnavailableError(
+                "Model thinking capabilities unavailable"
+            )
+
+        return requested
+
+    if requested not in metadata.values:
+
+        raise ReplayUnavailableError(
+            "Thinking configuration is unsupported by model"
+        )
+
+    return requested
+
+
 class ReplayRunner:
 
     def __init__(
@@ -201,6 +245,8 @@ class ReplayRunner:
         self,
         source: ReplaySource,
         model: str | None = None,
+        *,
+        think_override=...,
     ) -> ReplayResult:
 
         messages, options = prepare_ollama_request(
@@ -245,6 +291,20 @@ class ReplayRunner:
                     "Replay model is not an installed "
                     "selectable completion model"
                 )
+
+            explicit = think_override is not ...
+
+            requested = (
+                think_override
+                if explicit
+                else options["think"]
+            )
+
+            options["think"] = resolve_replay_thinking(
+                requested,
+                matches[0].thinking,
+                explicit=explicit,
+            )
 
             provider = create_provider(
                 "ollama",

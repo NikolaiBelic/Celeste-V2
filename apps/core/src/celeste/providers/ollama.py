@@ -3,6 +3,11 @@ import logging
 
 from ollama import AsyncClient
 
+from celeste.config.inference import (
+    ThinkingControl,
+    validate_thinking,
+)
+
 from celeste.diagnostics.inference import InferenceTrace
 
 from celeste.diagnostics.metrics import (
@@ -25,7 +30,7 @@ class OllamaProvider(LLMProvider):
         model: str,
         *,
         host: str = "http://localhost:11434",
-        think: bool = False,
+        think: ThinkingControl = False,
         temperature: float = 0.7,
         num_ctx: int | None = None,
         num_predict: int | None = None,
@@ -34,6 +39,8 @@ class OllamaProvider(LLMProvider):
     ) -> None:
 
         self.model = model
+        validate_thinking(think)
+
         self.think = think
         self.temperature = temperature
         self.num_ctx = num_ctx

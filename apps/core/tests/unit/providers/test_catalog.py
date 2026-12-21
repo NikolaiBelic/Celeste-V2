@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -7,6 +8,24 @@ from celeste.providers.catalog import (
     ModelCatalogUnavailableError,
     OllamaModelCatalog,
 )
+
+
+@contextmanager
+def mock_catalog(client):
+
+    async def show(host, name):
+
+        return vars(await client.show(name))
+
+    with patch(
+        "celeste.providers.catalog.AsyncClient",
+        return_value=client,
+    ), patch(
+        "celeste.providers.catalog._show_model",
+        side_effect=show,
+    ):
+
+        yield
 
 
 def model(name, size):
@@ -46,10 +65,7 @@ async def test_catalog_reports_model_capabilities():
         ),
     ]
 
-    with patch(
-        "celeste.providers.catalog.AsyncClient",
-        return_value=client,
-    ):
+    with mock_catalog(client):
 
         catalog = await OllamaModelCatalog(
             "http://localhost:11434"
@@ -84,10 +100,7 @@ async def test_empty_catalog():
         models=[],
     )
 
-    with patch(
-        "celeste.providers.catalog.AsyncClient",
-        return_value=client,
-    ):
+    with mock_catalog(client):
 
         catalog = await OllamaModelCatalog(
             "http://localhost:11434"
@@ -122,10 +135,7 @@ async def test_cloud_named_models_are_not_selectable(
         capabilities=["completion"],
     )
 
-    with patch(
-        "celeste.providers.catalog.AsyncClient",
-        return_value=client,
-    ):
+    with mock_catalog(client):
 
         catalog = await OllamaModelCatalog(
             "http://localhost:11434"
@@ -145,10 +155,7 @@ async def test_unknown_capabilities_are_not_selectable():
 
     client.show.return_value = SimpleNamespace()
 
-    with patch(
-        "celeste.providers.catalog.AsyncClient",
-        return_value=client,
-    ):
+    with mock_catalog(client):
 
         catalog = await OllamaModelCatalog(
             "http://localhost:11434"
@@ -164,10 +171,7 @@ async def test_catalog_reports_unavailable_server():
 
     client.list.side_effect = ConnectionError()
 
-    with patch(
-        "celeste.providers.catalog.AsyncClient",
-        return_value=client,
-    ):
+    with mock_catalog(client):
 
         with pytest.raises(
             ModelCatalogUnavailableError
@@ -191,10 +195,7 @@ async def test_catalog_does_not_ignore_failed_metadata():
 
     client.show.side_effect = RuntimeError()
 
-    with patch(
-        "celeste.providers.catalog.AsyncClient",
-        return_value=client,
-    ):
+    with mock_catalog(client):
 
         with pytest.raises(
             ModelCatalogUnavailableError
@@ -227,10 +228,7 @@ async def test_catalog_accepts_integer_size_subclasses():
         capabilities=["completion"],
     )
 
-    with patch(
-        "celeste.providers.catalog.AsyncClient",
-        return_value=client,
-    ):
+    with mock_catalog(client):
 
         catalog = await OllamaModelCatalog(
             "http://localhost:11434"
@@ -240,3 +238,65 @@ async def test_catalog_accepts_integer_size_subclasses():
 
     assert size == 8000000000
     assert type(size) is int
+
+
+@pytest.mark.asyncio
+async def test_catalog_reports_thinking_controls():
+
+    client = AsyncMock()
+
+    client.list.return_value = SimpleNamespace(
+        models=[
+            model("gemma4:12b", 100),
+            model("gpt-oss:20b", 200),
+        ],
+    )
+
+    client.show.side_effect = [
+        SimpleNamespace(
+            capabilities=["completion", "thinking"],
+            thinking={
+                "values": [False, True],
+                "default": True,
+            },
+        ),
+        SimpleNamespace(
+            capabilities=["completion", "thinking"],
+            thinking={
+                "values": ["low", "medium", "high"],
+                "default": "medium",
+            },
+        ),
+    ]
+
+    with mock_catalog(client):
+
+        catalog = await OllamaModelCatalog(
+            "http://localhost:11434"
+        ).list_models()
+
+    gemma, oss = catalog.models
+
+    assert gemma.thinking.values == (False, True)
+    assert gemma.thinking.default is True
+
+    assert oss.thinking.values == ("low", "medium", "high")
+    assert oss.thinking.default == "medium"
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        None,
+        {},
+        {"values": [], "default": False},
+        {"values": [False, True], "default": 1},
+        {"values": ["low"], "default": "high"},
+        {"values": ["low", "low"], "default": "low"},
+    ],
+)
+def test_invalid_thinking_metadata(metadata):
+
+    from celeste.providers.catalog import _parse_thinking
+
+    assert _parse_thinking(metadata) is None

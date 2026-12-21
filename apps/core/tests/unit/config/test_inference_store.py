@@ -312,3 +312,27 @@ def test_settings_load_environment_configuration(
     )
 
     assert dev.inference_path != prod.inference_path
+
+
+@pytest.mark.parametrize(
+    "think",
+    [False, True, None, "low", "medium", "high"],
+)
+def test_thinking_configuration_round_trip(store, think):
+
+    config = OllamaInferenceConfig(think=think)
+
+    store.save(config)
+
+    assert store.load() == config
+
+
+@pytest.mark.parametrize(
+    "think",
+    [1, 0, "", "invalid", [], {}],
+)
+def test_rejects_invalid_thinking_configuration(think):
+
+    with pytest.raises(ValueError):
+
+        OllamaInferenceConfig(think=think)

@@ -399,3 +399,124 @@ async def test_failed_inference_is_captured(
     assert result.events[-1]["event"] == "llm.error"
 
     provider.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "think",
+    [False, True, None, "low", "medium", "high"],
+)
+def test_preserves_recorded_thinking(source, think):
+
+    source.request["payload"]["think"] = think
+
+    _, options = prepare_ollama_request(source)
+
+    assert options["think"] == think
+
+
+@pytest.mark.parametrize("think", [0, 1, "", "unknown", []])
+def test_rejects_invalid_recorded_thinking(source, think):
+
+    source.request["payload"]["think"] = think
+
+    with pytest.raises(InvalidReplaySourceError):
+
+        prepare_ollama_request(source)
+
+
+def test_replay_preserves_supported_thinking():
+
+    from celeste.providers.catalog import ThinkingCapabilities
+    from celeste.lab.replay import resolve_replay_thinking
+
+    boolean = ThinkingCapabilities(
+        values=(False, True),
+        default=True,
+    )
+
+    levels = ThinkingCapabilities(
+        values=("low", "medium", "high"),
+        default="medium",
+    )
+
+    with pytest.raises(ReplayUnavailableError):
+        resolve_replay_thinking(False, levels)
+
+    with pytest.raises(ReplayUnavailableError):
+        resolve_replay_thinking("high", boolean)
+    assert resolve_replay_thinking("high", levels) == "high"
+    assert resolve_replay_thinking(False, boolean) is False
+    assert resolve_replay_thinking(None, levels) is None
+
+
+
+@pytest.mark.asyncio
+async def test_explicit_thinking_override(
+    settings,
+    source,
+    dependencies,
+):
+
+    from dataclasses import replace
+    from celeste.providers.catalog import ThinkingCapabilities
+
+    catalog, _, factory = dependencies
+
+    original = catalog.list_models.return_value
+
+    model = replace(
+        original.models[1],
+        thinking=ThinkingCapabilities(
+            values=(False, True),
+            default=True,
+        ),
+    )
+
+    catalog.list_models.return_value = replace(
+        original,
+        models=(model,),
+    )
+
+    source.request["payload"]["think"] = "low"
+
+    result = await ReplayRunner(settings).run(
+        source,
+        model=model.name,
+        think_override=False,
+    )
+
+    assert result.status == "completed"
+
+    assert factory.call_args.kwargs["think"] is False
+    assert source.request["payload"]["think"] == "low"
+
+    factory.reset_mock()
+
+    with pytest.raises(ReplayUnavailableError):
+
+        await ReplayRunner(settings).run(
+            source,
+            model=model.name,
+            think_override="high",
+        )
+
+    factory.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_explicit_model_default(
+    settings,
+    source,
+    dependencies,
+):
+
+    _, _, factory = dependencies
+
+    result = await ReplayRunner(settings).run(
+        source,
+        model="qwen3.5:9b",
+        think_override=None,
+    )
+
+    assert result.status == "completed"
+    assert factory.call_args.kwargs["think"] is None

@@ -1,6 +1,26 @@
 from dataclasses import dataclass
 from math import isfinite
-from typing import ClassVar
+from typing import ClassVar, Literal
+
+
+ThinkingLevel = Literal["low", "medium", "high"]
+
+ThinkingControl = bool | ThinkingLevel | None
+
+
+def validate_thinking(value: ThinkingControl) -> None:
+
+    if value is None or type(value) is bool:
+        return
+
+    if type(value) is str and value in (
+        "low",
+        "medium",
+        "high",
+    ):
+        return
+
+    raise ValueError("Invalid thinking configuration")
 
 
 def _validate_model(model: str) -> None:
@@ -47,7 +67,7 @@ class OllamaInferenceConfig:
 
     host: str = "http://localhost:11434"
 
-    think: bool = False
+    think: ThinkingControl = False
 
     num_ctx: int = 8192
 
@@ -72,11 +92,7 @@ class OllamaInferenceConfig:
                 "Ollama host cannot be empty"
             )
 
-        if type(self.think) is not bool:
-
-            raise ValueError(
-                "Think must be a boolean"
-            )
+        validate_thinking(self.think)
 
         if (
             not isinstance(self.keep_alive, str)
