@@ -2,6 +2,7 @@ mod cognition;
 mod inference;
 mod inspection;
 mod ipc;
+mod lab;
 mod lifecycle;
 
 use ipc::CoreProcess;
@@ -370,6 +371,9 @@ pub fn run() {
             inference::inference_settings_get,
             inference::inference_settings_update,
             inference::inference_models_list,
+            lab::lab_experiments_run,
+            lab::lab_experiments_get,
+            lab::lab_experiments_list,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

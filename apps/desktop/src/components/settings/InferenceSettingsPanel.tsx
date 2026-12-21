@@ -10,6 +10,7 @@ import type {
 import type {
   ModelCatalog,
   OllamaInferenceConfig,
+  ThinkingControl,
 } from "../../ipc/inference";
 
 import {
@@ -44,6 +45,18 @@ function formatSize(
   }
 
   return `${(bytes / 1e9).toFixed(1)} GB`;
+}
+
+
+function thinkingLabel(
+  value: ThinkingControl,
+): string {
+
+  if (value === null) return "Model default";
+  if (value === false) return "Disabled";
+  if (value === true) return "Enabled";
+
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 
@@ -89,6 +102,25 @@ function InferenceEditor({
   );
 
 
+  const thinking = selectedModel?.thinking;
+
+  const thinkingChoices: ThinkingControl[] = [
+    null,
+    ...(thinking?.values ?? []),
+  ];
+
+  const legacyThinking =
+    !thinkingChoices.includes(think);
+
+  const validThinking =
+    !legacyThinking
+    || (
+      !thinking
+      && model === config.model
+      && think === config.think
+    );
+
+
   const draft: OllamaInferenceConfig = {
     ...config,
     model,
@@ -106,6 +138,7 @@ function InferenceEditor({
 
   const valid =
     selectedModel !== undefined
+    && validThinking
     && context.trim() !== ""
     && learningLimit.trim() !== ""
     && conversationTemperature.trim() !== ""
@@ -164,7 +197,37 @@ function InferenceEditor({
           <select
             value={model}
             onChange={(event) => {
-              setModel(event.target.value);
+              const nextModel = event.target.value;
+
+              const nextThinking = models.find(
+                (item) => item.name === nextModel,
+              )?.thinking;
+
+              setModel(nextModel);
+
+              setThink((previous) => {
+
+                if (previous === null) return null;
+
+                if (!nextThinking) return null;
+
+                if (nextThinking.values.includes(previous)) {
+                  return previous;
+                }
+
+                if (
+                  previous === false
+                  && nextThinking.values.includes("low")
+                ) {
+                  return "low";
+                }
+
+                if (nextThinking.values.includes(false)) {
+                  return false;
+                }
+
+                return nextThinking.default;
+              });
             }}
           >
 
@@ -320,17 +383,59 @@ function InferenceEditor({
 
         </label>
 
-        <label className="inference-checkbox">
+        <label>
 
-          <input
-            type="checkbox"
-            checked={think}
+          Thinking
+
+          <select
+            value={JSON.stringify(think)}
             onChange={(event) => {
-              setThink(event.target.checked);
-            }}
-          />
 
-          Enable thinking
+              const choice = thinkingChoices.find(
+                (value) =>
+                  JSON.stringify(value) === event.target.value,
+              );
+
+              if (choice !== undefined) {
+                setThink(choice);
+              }
+
+            }}
+          >
+
+            {legacyThinking && (
+              <option
+                value={JSON.stringify(think)}
+                disabled
+              >
+                {thinkingLabel(think)} (previous setting)
+              </option>
+            )}
+
+            {thinkingChoices.map((value) => (
+              <option
+                key={JSON.stringify(value)}
+                value={JSON.stringify(value)}
+              >
+                {value === null && thinking
+                  ? `Model default (${thinkingLabel(thinking.default)})`
+                  : thinkingLabel(value)}
+              </option>
+            ))}
+
+          </select>
+
+          {!validThinking && (
+            <small>
+              Select a supported thinking option.
+            </small>
+          )}
+
+          {!thinking && (
+            <small>
+              Thinking options not reported by the model.
+            </small>
+          )}
 
         </label>
 

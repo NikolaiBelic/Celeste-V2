@@ -12,13 +12,38 @@ const SCHEMA_VERSION: u32 = 1;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum ThinkingControl {
+    Boolean(bool),
+    Level(String),
+    Default(()),
+}
+
+impl ThinkingControl {
+    fn is_valid(&self) -> bool {
+        match self {
+            Self::Level(value) => {
+                matches!(value.as_str(), "low" | "medium" | "high")
+            }
+            _ => true,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ThinkingCapabilities {
+    values: Vec<ThinkingControl>,
+    default: ThinkingControl,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "provider", rename_all = "snake_case", deny_unknown_fields)]
 pub enum InferenceConfig {
     Ollama {
         schema_version: u32,
         model: String,
         host: String,
-        think: bool,
+        think: ThinkingControl,
         num_ctx: u64,
         keep_alive: String,
         conversation_temperature: f64,
@@ -48,6 +73,7 @@ struct InstalledModel {
     quantization: Option<String>,
     capabilities: Vec<String>,
     selectable: bool,
+    thinking: Option<ThinkingCapabilities>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -62,10 +88,15 @@ fn validate_config(config: &InferenceConfig) -> Result<(), String> {
         InferenceConfig::Ollama {
             schema_version,
             model,
+            think,
             num_ctx,
             learning_num_predict,
             ..
         } => {
+            if !think.is_valid() {
+                return Err("Invalid thinking configuration".into());
+            }
+
             if *num_ctx == 0
                 || *num_ctx > MAX_SAFE_INTEGER
                 || *learning_num_predict == 0
@@ -131,6 +162,23 @@ fn validate_catalog(response: &ModelCatalog) -> Result<(), String> {
         if let Some(size) = model.size_bytes {
             if size > MAX_SAFE_INTEGER {
                 return Err("Model size exceeds supported range".into());
+            }
+        }
+
+        if let Some(thinking) = &model.thinking {
+            if thinking.values.is_empty()
+                || !thinking.values.contains(&thinking.default)
+                || thinking
+                    .values
+                    .iter()
+                    .any(|value| !value.is_valid() || matches!(value, ThinkingControl::Default(_)))
+                || thinking
+                    .values
+                    .iter()
+                    .enumerate()
+                    .any(|(index, value)| thinking.values[..index].contains(value))
+            {
+                return Err("Invalid model thinking metadata".into());
             }
         }
 

@@ -1,11 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export type ThinkingLevel =
+  | "low"
+  | "medium"
+  | "high";
+
+export type ThinkingControl =
+  | boolean
+  | ThinkingLevel
+  | null;
+
+export type ThinkingCapabilities = {
+  values: (boolean | ThinkingLevel)[];
+  default: boolean | ThinkingLevel;
+};
+
 export type OllamaInferenceConfig = {
   schema_version: 1;
   provider: "ollama";
   model: string;
   host: string;
-  think: boolean;
+  think: ThinkingControl;
   num_ctx: number;
   keep_alive: string;
   conversation_temperature: number;
@@ -38,6 +53,7 @@ export type InstalledModel = {
   quantization: string | null;
   capabilities: string[];
   selectable: boolean;
+  thinking?: ThinkingCapabilities | null;
 };
 
 export type ModelCatalog = {

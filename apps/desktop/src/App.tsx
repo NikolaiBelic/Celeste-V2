@@ -19,6 +19,7 @@ import { InferenceSettingsPanel } from "./components/settings/InferenceSettingsP
 import { ChatPanel } from "./components/chat/ChatPanel";
 import { MemoryInspectorPanel } from "./components/inspection/MemoryInspectorPanel";
 import { CognitiveInspectorPanel } from "./components/inspection/CognitiveInspectorPanel";
+import { LabPanel } from "./components/lab/LabPanel";
 
 
 type DebugEvent = {
@@ -28,7 +29,7 @@ type DebugEvent = {
 };
 
 
-type DebugTab = "all" | "system" | "chat" | "memory" | "cognition";
+type DebugTab = "all" | "system" | "chat" | "memory" | "cognition" | "lab";
 
 
 type CoreConnection =
@@ -48,6 +49,7 @@ const stateLabels: Record<CelesteState, string> = {
 function App() {
 
   const [debugOpen, setDebugOpen] = useState(false);
+  const [labBusy, setLabBusy] = useState(false);
 
   const [debugTab, setDebugTab] = useState<DebugTab>("all");
 
@@ -252,6 +254,7 @@ function App() {
           <button
             className="debug-close"
             type="button"
+            disabled={labBusy}
             onClick={() => setDebugOpen(false)}
             aria-label="Cerrar panel"
           >
@@ -266,6 +269,7 @@ function App() {
             className={debugTab === "all" ? "active" : ""}
             type="button"
             aria-pressed={debugTab === "all"}
+            disabled={labBusy}
             onClick={() => setDebugTab("all")}
           >
             ALL
@@ -275,6 +279,7 @@ function App() {
             className={debugTab === "chat" ? "active" : ""}
             type="button"
             aria-pressed={debugTab === "chat"}
+            disabled={labBusy}
             onClick={() => setDebugTab("chat")}
           >
             CHAT
@@ -284,6 +289,7 @@ function App() {
             className={debugTab === "memory" ? "active" : ""}
             type="button"
             aria-pressed={debugTab === "memory"}
+            disabled={labBusy}
             onClick={() => setDebugTab("memory")}
           >
             MEMORY
@@ -293,15 +299,27 @@ function App() {
             className={debugTab === "cognition" ? "active" : ""}
             type="button"
             aria-pressed={debugTab === "cognition"}
+            disabled={labBusy}
             onClick={() => setDebugTab("cognition")}
           >
             COGNITION
           </button>
 
           <button
+            className={debugTab === "lab" ? "active" : ""}
+            type="button"
+            aria-pressed={debugTab === "lab"}
+            disabled={labBusy}
+            onClick={() => setDebugTab("lab")}
+          >
+            LAB
+          </button>
+
+          <button
             className={debugTab === "system" ? "active" : ""}
             type="button"
             aria-pressed={debugTab === "system"}
+            disabled={labBusy}
             onClick={() => setDebugTab("system")}
           >
             SYSTEM
@@ -320,7 +338,7 @@ function App() {
               key={activeUser?.id ?? "no-user"}
               chat={chat}
               user={activeUser}
-              disabled={lifecycle.isClosing}
+              disabled={lifecycle.isClosing || labBusy}
               isActive={debugOpen && debugTab === "chat"}
             />
 
@@ -331,7 +349,7 @@ function App() {
             <MemoryInspectorPanel
               key={activeUser?.id ?? "no-user"}
               user={activeUser}
-              disabled={lifecycle.isClosing || chat.isSending}
+              disabled={lifecycle.isClosing || chat.isSending || labBusy}
             />
 
           )}
@@ -341,12 +359,22 @@ function App() {
             <CognitiveInspectorPanel
               key={activeUser?.id ?? "no-user"}
               user={activeUser}
-              disabled={lifecycle.isClosing || chat.isSending}
+              disabled={lifecycle.isClosing || chat.isSending || labBusy}
             />
 
           )}
 
+          {debugOpen && debugTab === "lab" && (
+            <LabPanel
+              key={activeUser?.id ?? "no-user"}
+              user={activeUser}
+              disabled={lifecycle.isClosing || chat.isSending}
+              onBusyChange={setLabBusy}
+            />
+          )}
+
           {debugTab !== "chat"
+            && debugTab !== "lab"
             && debugTab !== "memory"
             && debugTab !== "cognition" && (
 
@@ -354,7 +382,7 @@ function App() {
               <SessionPanel
                 session={session}
                 disabled={
-                  lifecycle.isClosing || chat.isSending
+                  lifecycle.isClosing || chat.isSending || labBusy
                 }
               />
 
@@ -363,7 +391,7 @@ function App() {
                 <InferenceSettingsPanel
                   key={activeUser?.id ?? "no-user"}
                   user={activeUser}
-                  disabled={lifecycle.isClosing || chat.isSending}
+                  disabled={lifecycle.isClosing || chat.isSending || labBusy}
                 />
 
               )}

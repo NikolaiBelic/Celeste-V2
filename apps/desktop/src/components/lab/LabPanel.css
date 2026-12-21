@@ -1,0 +1,161 @@
+.lab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  font-size: 0.75rem;
+  min-width: 0;
+  padding-bottom: 1rem;
+}
+
+.lab-panel h3 {
+  font-size: 0.85rem;
+  margin: 0 0 0.6rem;
+}
+
+.lab-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+}
+
+.lab-panel button,
+.lab-panel select {
+  font: inherit;
+  color: var(--text);
+  background: #141414;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  padding: 0.65rem;
+  max-width: 100%;
+}
+
+.lab-panel button {
+  cursor: pointer;
+}
+
+.lab-panel button:disabled,
+.lab-panel select:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.lab-panel button.active,
+.lab-panel button.lab-primary {
+  color: var(--celeste-accent);
+  border-color: rgba(var(--celeste-accent-rgb), 0.4);
+  background: rgba(var(--celeste-accent-rgb), 0.08);
+}
+
+.lab-panel label {
+  display: grid;
+  gap: 0.4rem;
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.lab-panel select {
+  width: 100%;
+}
+
+.lab-panel fieldset,
+.lab-card {
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  padding: 0.8rem;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.lab-panel legend,
+.lab-panel small {
+  color: var(--text-muted);
+}
+
+.lab-panel .lab-model {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0;
+  color: var(--text);
+}
+
+.lab-model input {
+  accent-color: var(--celeste-accent);
+}
+
+.lab-card,
+.lab-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.lab-card p {
+  margin: 0;
+}
+
+.lab-panel pre {
+  font-size: 0.7rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #090909;
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+  padding: 0.6rem;
+  max-height: 22rem;
+  overflow: auto;
+}
+
+.lab-panel summary {
+  cursor: pointer;
+}
+
+.lab-metrics {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.lab-metrics dt {
+  color: var(--text-muted);
+}
+
+.lab-metrics dd {
+  margin: 0;
+}
+
+.lab-status.completed {
+  color: #86efac;
+}
+
+.lab-status.failed,
+.lab-error {
+  color: #fca5a5;
+}
+
+.debug-tabs {
+  gap: 0.4rem;
+  justify-content: space-between;
+}
+
+.debug-tabs button {
+  padding-inline: 0.2rem;
+}
+
+.lab-model-config {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.lab-model-config:last-child {
+  border-bottom: 0;
+}
+
+.lab-model-config select {
+  width: 100%;
+  min-width: 0;
+}
