@@ -194,3 +194,7 @@
   outline: 1px solid var(--celeste-accent);
   outline-offset: 3px;
 }
+
+.session-create-user {
+  margin-top: 1rem;
+}

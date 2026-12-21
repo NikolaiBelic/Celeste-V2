@@ -10,6 +10,7 @@ import {
   listUsers,
   selectUser,
   registerInitialAdmin,
+  registerUser,
   type ApplicationStatus,
   type UserSummary,
 } from "../ipc/application";
@@ -62,10 +63,10 @@ export function useSession() {
   const run = useCallback(
     async (
       operation: () => Promise<SessionSnapshot>,
-    ): Promise<void> => {
+    ): Promise<boolean> => {
 
       if (inFlight.current) {
-        return;
+        return false;
       }
 
       inFlight.current = true;
@@ -86,7 +87,11 @@ export function useSession() {
             status: "ready",
             snapshot,
           });
+
+          return true;
         }
+
+        return false;
 
       } catch (error) {
 
@@ -97,6 +102,8 @@ export function useSession() {
             message: String(error),
           });
         }
+
+        return false;
 
       } finally {
 
@@ -138,6 +145,17 @@ export function useSession() {
   );
 
 
+  const register = useCallback(
+    (displayName: string) => run(async () => {
+
+      await registerUser(displayName);
+
+      return readSession();
+    }),
+    [run],
+  );
+
+
   useEffect(() => {
 
     void refresh();
@@ -157,6 +175,7 @@ export function useSession() {
     refresh,
     select,
     registerAdmin,
+    register,
   };
 }
 

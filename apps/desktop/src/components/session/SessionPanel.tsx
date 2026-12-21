@@ -22,6 +22,7 @@ export function SessionPanel({
 }: SessionPanelProps) {
 
   const [displayName, setDisplayName] = useState("");
+  const [newUserName, setNewUserName] = useState("");
 
   const { state } = session;
 
@@ -39,6 +40,32 @@ export function SessionPanel({
     }
 
     void session.registerAdmin(name);
+  }
+
+
+  async function handleUserRegistration(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+
+    event.preventDefault();
+
+    const name = newUserName.trim();
+
+    if (
+      disabled
+      || !name
+      || state.status !== "ready"
+      || state.snapshot.application.setup_state !== "ready"
+      || !state.snapshot.application.active_user?.is_admin
+    ) {
+      return;
+    }
+
+    const registered = await session.register(name);
+
+    if (registered) {
+      setNewUserName("");
+    }
   }
 
 
@@ -205,6 +232,39 @@ export function SessionPanel({
                 })}
 
               </div>
+
+              {state.snapshot.application.active_user?.is_admin && (
+
+                <form
+                  className="session-setup session-create-user"
+                  onSubmit={handleUserRegistration}
+                >
+
+                  <label htmlFor="new-user-name">
+                    New user display name
+                  </label>
+
+                  <input
+                    id="new-user-name"
+                    value={newUserName}
+                    onChange={(event) => {
+                      setNewUserName(event.target.value);
+                    }}
+                    disabled={disabled}
+                    required
+                    autoComplete="off"
+                  />
+
+                  <button
+                    type="submit"
+                    className="session-primary"
+                    disabled={disabled || !newUserName.trim()}
+                  >
+                    Create user
+                  </button>
+
+                </form>
+              )}
             </>
           )}
         </>
