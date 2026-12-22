@@ -4,6 +4,9 @@ from celeste.embeddings.ollama import OllamaEmbeddingProvider
 from celeste.embeddings.query import QueryEmbedding
 from celeste.memory.semantic.hybrid_search import SemanticHybridSearch
 from celeste.memory.semantic.evidence_repository import EvidenceRepository
+from celeste.memory.retrieval.selection import (
+    EpisodicSelectionSignals, select_semantic_candidates,
+)
 
 
 class SemanticRecall:
@@ -44,6 +47,7 @@ class SemanticRecall:
         limit: int = 5,
         *,
         query_embedding: QueryEmbedding | None = None,
+        selection_signals: EpisodicSelectionSignals | None = None,
     ) -> list[dict]:
 
         if limit <= 0:
@@ -91,11 +95,39 @@ class SemanticRecall:
                 "Unexpected query embedding"
             )
 
+        def select_candidates(candidates, vector_scores, candidate_limit):
+            # Hydrate the same RRF candidate pool used by the original top-k.
+            for candidate in candidates:
+                if candidate.get("users_id") != self.database.user_id:
+                    raise ValueError("Memory does not belong to this user")
+            evidence = self.evidence.get_messages_for_observations(
+                candidate["observation_id"] for candidate in candidates
+            )
+            hydrated = [
+                {**candidate, "evidence": evidence[candidate["observation_id"]]}
+                for candidate in candidates
+            ]
+            selected, threshold, decisions = select_semantic_candidates(
+                hydrated, vector_scores, selection_signals, candidate_limit,
+            )
+            if trace is not None:
+                trace.emit("retrieval.semantic.selection", {
+                    "policy": "adaptive_evidence", "threshold": threshold,
+                    "candidates": decisions,
+                    "selected_ids": [o["observation_id"] for o in selected],
+                })
+            return selected
+
+        selection_options = (
+            {"candidate_selector": select_candidates}
+            if selection_signals is not None else {}
+        )
         results = self.search.search(
             query,
             vectors[0],
             model=self.embeddings.model,
             limit=limit,
+            **selection_options,
         )
 
         for result in results:
@@ -109,9 +141,8 @@ class SemanticRecall:
 
         for result in results:
 
-            evidence = self.evidence.get_messages(
-                result["observation_id"]
-            )
+            evidence = (result["evidence"] if selection_signals is not None
+                        else self.evidence.get_messages(result["observation_id"]))
 
             observations.append({
                 **result,

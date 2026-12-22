@@ -109,6 +109,7 @@ def test_factory_builds_assistant(
     assert assistant.memory.context_selector.context_limit == 4
     assert assistant.memory_limit == 5
     assert assistant.semantic_memory_limit == 5
+    assert assistant.adaptive_semantic_selection is True
 
     episodic_hybrid = assistant.memory.retriever.hybrid_search
     semantic_hybrid = assistant.semantic_memory.search
@@ -329,3 +330,30 @@ def test_factory_rejects_unknown_user(
             provider,
             embeddings,
         )
+
+@pytest.mark.asyncio
+async def test_factory_adaptive_recall_uses_episodic_cosine(user_service, memory_manager, provider, embeddings):
+    import json
+    from celeste.memory.episodic.embedding_repository import EmbeddingRepository
+    from celeste.memory.semantic.repository import SemanticRepository
+    from celeste.memory.semantic.embedding_repository import SemanticEmbeddingRepository
+
+    user = user_service.register_initial_admin('Nico')
+    assistant = build_assistant(user, memory_manager, provider, embeddings)
+    embeddings.embed.return_value = [[1.0, 0.0]]
+    message = assistant.repository.add_message('user', 'Me gusta la cerámica.')
+    EmbeddingRepository(assistant.database).save(message, 'bge-m3', [0.8, 0.6])
+    semantic = SemanticRepository(assistant.database)
+    linked = semantic.add_observation('Le gusta la cerámica.', [message])
+    weak = semantic.add_observation('Tiene una bicicleta.')
+    index = SemanticEmbeddingRepository(assistant.database)
+    index.save(linked, 'bge-m3', [0.4, 0.916515])
+    index.save(weak, 'bge-m3', [0.5, 0.866025])
+
+    await assistant.respond('¿Qué afición tengo?')
+    block = next(m['content'] for m in provider.last_messages if 'Memoria semántica:\n' in m['content'])
+    observations = json.loads(block.split('Memoria semántica:\n', 1)[1])
+    assert [o['observation_id'] for o in observations] == [linked]
+    # One embedding for retrieval (shared between episodic and semantic),
+    # one for indexing the new message. No second retrieval embedding.
+    assert embeddings.embed.await_count == 2

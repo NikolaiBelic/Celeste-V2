@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from math import isfinite
 from uuid import uuid4
 from celeste.diagnostics.context import get_user_trace
@@ -62,6 +63,9 @@ class HybridSearchBase:
         limit: int = 5,
         date_from: str | None = None,
         date_to: str | None = None,
+        *,
+        vector_scores: dict[int, float] | None = None,
+        candidate_selector: Callable[[list[dict], dict[int, float], int], list[dict]] | None = None,
     ) -> list[dict]:
 
         if limit <= 0:
@@ -160,7 +164,19 @@ class HybridSearchBase:
             reverse=True,
         )
 
-        selected = ranked_results[:limit]
+        raw_scores = {
+            result[self.result_id_key]: result["score"]
+            for result in vector_results
+        }
+        if vector_scores is not None:
+            for result_id, score in raw_scores.items():
+                vector_scores[result_id] = max(vector_scores.get(result_id, -1.0), score)
+
+        selected = (
+            candidate_selector(ranked_results, raw_scores, limit)
+            if candidate_selector is not None else ranked_results[:limit]
+        )
+        selected_ids = {result[self.result_id_key] for result in selected}
 
         if trace is not None:
 
@@ -192,7 +208,8 @@ class HybridSearchBase:
                     ],
                     "discarded_ids": [
                         result[self.result_id_key]
-                        for result in ranked_results[limit:]
+                        for result in ranked_results
+                        if result[self.result_id_key] not in selected_ids
                     ],
                 },
             )

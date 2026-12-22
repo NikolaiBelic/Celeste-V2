@@ -14,6 +14,7 @@ from celeste.diagnostics.tracing import TraceRecorder
 
 from celeste.providers import LLMProvider, Message
 from celeste.embeddings.query import QueryEmbedding
+from celeste.memory.retrieval.selection import EpisodicSelectionSignals
 from celeste.memory.episodic.repository import EpisodicRepository
 from celeste.memory.episodic.recall import MemoryRecall
 from celeste.memory.episodic.indexer import MemoryIndexer
@@ -39,6 +40,7 @@ class Celeste:
         learning: LearningService | None = None,
         *,
         trace_recorder: TraceRecorder | None = None,
+        adaptive_semantic_selection: bool = False,
     ) -> None:
 
         self.provider = provider
@@ -52,6 +54,7 @@ class Celeste:
         self.semantic_memory_limit = semantic_memory_limit
         self.learning = learning
         self.trace_recorder = trace_recorder
+        self.adaptive_semantic_selection = adaptive_semantic_selection
         self._learning_task: asyncio.Task | None = None
 
     @property
@@ -97,6 +100,7 @@ class Celeste:
         self,
         query: str,
         query_embedding: QueryEmbedding | None = None,
+        selection_signals: EpisodicSelectionSignals | None = None,
     ) -> tuple[Message | None, set[tuple]]:
 
         if self.semantic_memory is None:
@@ -106,6 +110,9 @@ class Celeste:
 
         if query_embedding is not None:
             recall_options["query_embedding"] = query_embedding
+
+        if selection_signals is not None:
+            recall_options["selection_signals"] = selection_signals
 
         try:
 
@@ -389,6 +396,12 @@ class Celeste:
 
             recall_options["query_embedding"] = query_embedding
 
+        selection_signals = (
+            EpisodicSelectionSignals() if self.adaptive_semantic_selection else None
+        )
+        if selection_signals is not None:
+            recall_options["selection_signals"] = selection_signals
+
         memories = []
 
         if self.memory is not None:
@@ -415,6 +428,8 @@ class Celeste:
 
                 logger.exception("Memory recall failed")
                 memories = []
+                if selection_signals is not None:
+                    selection_signals = EpisodicSelectionSignals()
 
             for memory in memories:
 
@@ -426,6 +441,7 @@ class Celeste:
         semantic_context, evidence_keys = await self._recall_semantic(
             message,
             query_embedding=query_embedding,
+            selection_signals=selection_signals,
         )
 
         if self.memory is not None:

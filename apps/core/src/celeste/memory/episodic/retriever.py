@@ -58,6 +58,7 @@ class MemoryRetriever:
         query: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
+        vector_scores: dict[int, float] | None = None,
     ) -> list[dict]:
 
         filters = {}
@@ -73,6 +74,9 @@ class MemoryRetriever:
                 raise ValueError(
                     "Query is required for hybrid retrieval"
                 )
+
+            if vector_scores is not None:
+                filters["vector_scores"] = vector_scores
 
             return self.hybrid_search.search(
                 query,
@@ -98,6 +102,7 @@ class MemoryRetriever:
         date_to: str | None = None,
         *,
         query: str | None = None,
+        vector_scores: dict[int, float] | None = None,
     ) -> list[dict]:
 
         if limit <= 0:
@@ -116,11 +121,14 @@ class MemoryRetriever:
             self.search.database.user_id
         )
 
+        signal_options = {"vector_scores": vector_scores} if vector_scores is not None else {}
+
         global_results = self._search_candidates(
             vector,
             model=model,
             limit=candidate_limit,
             query=query,
+            **signal_options,
         )
 
         global_ranked = self._rank_candidates(
@@ -163,6 +171,7 @@ class MemoryRetriever:
             query=query,
             date_from=date_from,
             date_to=date_to,
+            **signal_options,
         )
 
         temporal_ranked = self._rank_candidates(

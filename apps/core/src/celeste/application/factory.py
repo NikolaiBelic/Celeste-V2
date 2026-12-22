@@ -137,4 +137,5 @@ def build_assistant(
         semantic_memory_limit=5,
         learning=learning,
         trace_recorder=trace_recorder,
+        adaptive_semantic_selection=True,
     )

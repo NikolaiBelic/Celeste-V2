@@ -321,3 +321,35 @@ async def test_preserves_search_results(recall):
     assert "evidence" not in original
 
     assert results[0]["score"] == original["score"]
+
+@pytest.mark.asyncio
+async def test_adaptive_selection_reuses_primary_evidence(database, recall):
+    from celeste.memory.retrieval.selection import EpisodicSelectionSignals
+
+    episodic = EpisodicRepository(database)
+    semantic = SemanticRepository(database)
+    index = SemanticEmbeddingRepository(database)
+    message = episodic.add_message('user', 'Me gusta la cerámica.')
+    linked = semantic.add_observation('Le gusta la cerámica.', [message])
+    weak = semantic.add_observation('Tiene una bicicleta.')
+    index.save(linked, 'bge-m3', [0.4, 0.916515])
+    index.save(weak, 'bge-m3', [0.5, 0.866025])
+
+    signals = EpisodicSelectionSignals(
+        vector_scores={message: 0.8}, primary_ranks={message: 1},
+    )
+    results = await recall.recall('¿Qué afición tengo?', selection_signals=signals)
+    assert [r['observation_id'] for r in results] == [linked]
+    assert results[0]['evidence'][0]['id'] == message
+    recall.embeddings.embed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_adaptive_selection_can_return_no_memories(database, recall):
+    from celeste.memory.retrieval.selection import EpisodicSelectionSignals
+
+    semantic = SemanticRepository(database)
+    index = SemanticEmbeddingRepository(database)
+    observation = semantic.add_observation('El usuario tiene una bicicleta.')
+    index.save(observation, 'bge-m3', [0.2, 0.979796])
+    assert await recall.recall('bicicleta', selection_signals=EpisodicSelectionSignals()) == []

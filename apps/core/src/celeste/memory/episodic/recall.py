@@ -4,6 +4,7 @@ import logging
 
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 from celeste.embeddings.query import QueryEmbedding
+from celeste.memory.retrieval.selection import EpisodicSelectionSignals
 from celeste.memory.episodic.vector_search import VectorSearch
 from celeste.memory.episodic.hybrid_search import HybridSearch
 from celeste.memory.retrieval.planner import QueryPlanner
@@ -103,6 +104,7 @@ class MemoryRecall:
         limit: int = 3,
         *,
         query_embedding: QueryEmbedding | None = None,
+        selection_signals: EpisodicSelectionSignals | None = None,
     ) -> list[dict]:
 
         if not query.strip():
@@ -171,6 +173,11 @@ class MemoryRecall:
         if date_to is not None:
             temporal_filters["date_to"] = date_to
 
+        signal_options = (
+            {"vector_scores": selection_signals.vector_scores}
+            if selection_signals is not None else {}
+        )
+
         if self.retriever is not None:
 
             results = self.retriever.retrieve(
@@ -180,6 +187,7 @@ class MemoryRecall:
                 date_from=date_from,
                 date_to=date_to,
                 query=query,
+                **signal_options,
             )
 
         elif self.hybrid_search is not None:
@@ -190,6 +198,7 @@ class MemoryRecall:
                 model=self.embeddings.model,
                 limit=limit,
                 **temporal_filters,
+                **signal_options,
             )
 
         else:
@@ -202,6 +211,13 @@ class MemoryRecall:
             )
 
         self._validate_results(results)
+
+        if selection_signals is not None:
+            selection_signals.primary_ranks = {
+                result["message_id"]: rank
+                for rank, result in enumerate(results, 1)
+                if result["role"] == "user"
+            }
 
         if (
             results

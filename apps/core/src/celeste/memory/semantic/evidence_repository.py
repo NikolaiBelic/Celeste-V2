@@ -84,6 +84,29 @@ class EvidenceRepository:
             for row in rows
         ]
 
+    def get_messages_for_observations(
+        self, observation_ids: Iterable[int],
+    ) -> dict[int, list[dict]]:
+        grouped = {oid: [] for oid in observation_ids}
+        if not grouped:
+            return grouped
+        placeholders = ','.join('?' for _ in grouped)
+        with closing(self.database.connect()) as connection:
+            rows = connection.execute(
+                f"""
+                SELECT e.semantic_observations_id, m.id, m.role, m.content, m.created_at
+                FROM semantic_evidence AS e
+                INNER JOIN episodic_messages AS m ON m.id = e.episodic_messages_id
+                WHERE e.semantic_observations_id IN ({placeholders})
+                ORDER BY e.semantic_observations_id, m.id ASC
+                """,
+                tuple(grouped),
+            ).fetchall()
+        for row in rows:
+            message = dict(row)
+            grouped[message.pop('semantic_observations_id')].append(message)
+        return grouped
+
     def get_observations(
         self,
         message_id: int,

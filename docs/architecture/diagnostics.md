@@ -465,3 +465,5 @@ independiente del flujo conversacional ordinario.
 
 - [Arquitectura del core](core.md)
 - [Arquitectura de la base de datos](database.md)
+
+La selección semántica adaptativa emite `retrieval.semantic.selection` con el umbral aplicado, las puntuaciones de confianza y selección, rangos episódicos vinculados y los IDs seleccionados. `retrieval.hybrid.completed` conserva los rankings originales y refleja los IDs realmente seleccionados y descartados tras el filtro. No depende del registro de trazas para funcionar.
