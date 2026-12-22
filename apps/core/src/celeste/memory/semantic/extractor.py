@@ -1,13 +1,15 @@
-from celeste.diagnostics.inference import inference_scope
-
+import json
 from collections.abc import Sequence
+from copy import deepcopy
 from time import perf_counter
 
 from celeste.diagnostics.context import emit_trace
+from celeste.diagnostics.inference import inference_scope
 
 from celeste.providers.base import LLMProvider
 from celeste.memory.semantic.prompts import (
     EXTRACTION_INSTRUCTIONS,
+    EXTRACTION_SCHEMA,
 )
 
 
@@ -122,6 +124,7 @@ class SemanticExtractor:
                     for previous in context
                 ],
                 "messages": messages,
+                "response_schema": EXTRACTION_SCHEMA,
             },
         )
 
@@ -130,7 +133,10 @@ class SemanticExtractor:
         try:
 
             with inference_scope("semantic_learning"):
-                raw = await self.provider.chat(messages)
+                raw = await self.provider.chat(
+                    messages,
+                    response_schema=deepcopy(EXTRACTION_SCHEMA),
+                )
 
         except Exception as error:
 
@@ -181,58 +187,39 @@ class SemanticExtractor:
                 "Invalid semantic extraction response"
             )
 
-        observation = raw.strip()
+        try:
 
-        if not observation:
+            observation = self._parse_observation(raw)
+
+        except ValueError as error:
 
             emit_trace(
                 "learning.extraction.decision",
                 {
                     "message_id": message["id"],
                     "outcome": "REJECTED",
-                    "reason": "empty_response",
+                    "reason": "invalid_structured_response",
                     "observation": None,
                 },
             )
 
             raise ValueError(
-                "Empty semantic extraction response"
-            )
+                "Invalid structured semantic extraction response"
+            ) from error
 
-        if observation.upper().rstrip(".") == "NADA":
+        if observation is None:
 
             emit_trace(
                 "learning.extraction.decision",
                 {
                     "message_id": message["id"],
                     "outcome": "SKIPPED",
-                    "reason": "no_information_token",
+                    "reason": "null_observation",
                     "observation": None,
                 },
             )
 
             return None
-
-        lines = observation.splitlines()
-
-        if (
-            len(lines) > 1
-            and lines[0].strip().upper().rstrip(".") == "NADA"
-        ):
-
-            emit_trace(
-                "learning.extraction.decision",
-                {
-                    "message_id": message["id"],
-                    "outcome": "REJECTED",
-                    "reason": "conflicting_response",
-                    "observation": None,
-                },
-            )
-
-            raise ValueError(
-                "Conflicting semantic extraction response"
-            )
 
         emit_trace(
             "learning.extraction.decision",
@@ -243,5 +230,43 @@ class SemanticExtractor:
                 "observation": observation,
             },
         )
+
+        return observation
+
+
+    @staticmethod
+    def _parse_observation(raw: str) -> str | None:
+
+        def unique_object(pairs):
+
+            result = {}
+
+            for key, value in pairs:
+
+                if key in result:
+                    raise ValueError("Duplicate JSON property")
+
+                result[key] = value
+
+            return result
+
+        document = json.loads(raw, object_pairs_hook=unique_object)
+
+        if not isinstance(document, dict) or set(document) != {"observation"}:
+            raise ValueError("Expected exactly one observation property")
+
+        observation = document["observation"]
+
+        if observation is None:
+            return None
+
+        if not isinstance(observation, str) or not observation.strip():
+            raise ValueError("Expected a non-empty observation or null")
+
+        observation = observation.strip()
+
+        # The old sentinel is not a valid observation under this contract.
+        if observation.splitlines()[0].strip().upper().rstrip(".") == "NADA":
+            raise ValueError("Unexpected legacy sentinel")
 
         return observation

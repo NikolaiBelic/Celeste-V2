@@ -1,10 +1,12 @@
+import json
+
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from celeste.providers.base import LLMProvider
 from celeste.memory.semantic.extractor import SemanticExtractor
-from celeste.memory.semantic.prompts import EXTRACTION_INSTRUCTIONS
+from celeste.memory.semantic.prompts import EXTRACTION_INSTRUCTIONS, EXTRACTION_SCHEMA
 
 
 def make_message(
@@ -27,7 +29,7 @@ def provider():
     provider = Mock(spec=LLMProvider)
 
     provider.chat = AsyncMock(
-        return_value="Kenya pesa 16 kilos."
+        return_value='{"observation":"Kenya pesa 16 kilos."}'
     )
 
     return provider
@@ -66,6 +68,8 @@ async def test_uses_experimental_instructions(
     )
 
     messages = provider.chat.call_args.args[0]
+
+    assert provider.chat.call_args.kwargs == {"response_schema": EXTRACTION_SCHEMA}
 
     assert len(messages) == 1
 
@@ -128,9 +132,8 @@ def test_build_prompt_without_context(extractor):
 @pytest.mark.parametrize(
     "response",
     [
-        "NADA",
-        " nada ",
-        "NADA.",
+        '{"observation":null}',
+        ' { "observation" : null } ',
     ],
 )
 async def test_irrelevant_messages_return_none(
@@ -154,10 +157,8 @@ async def test_preserves_multiple_statements(
     provider,
 ):
 
-    provider.chat.return_value = (
-        "Kenya pesa 16 kilos. "
-        "El usuario ha llevado a Kenya al veterinario."
-    )
+    observation = "Kenya pesa 16 kilos. El usuario ha llevado a Kenya al veterinario."
+    provider.chat.return_value = json.dumps({"observation": observation})
 
     result = await extractor.extract(
         make_message(
@@ -167,7 +168,7 @@ async def test_preserves_multiple_statements(
         )
     )
 
-    assert result == provider.chat.return_value
+    assert result == observation
 
 
 @pytest.mark.asyncio
@@ -185,7 +186,7 @@ async def test_rejects_empty_response(
 
     with pytest.raises(
         ValueError,
-        match="Empty semantic extraction response",
+        match="Invalid structured semantic extraction response",
     ):
 
         await extractor.extract(
@@ -212,23 +213,52 @@ async def test_rejects_invalid_response_type(
 
 
 @pytest.mark.asyncio
-async def test_rejects_conflicting_response(
+@pytest.mark.parametrize(
+    "response",
+    [
+        "NADA",
+        "No hay información nueva que conservar.",
+        "NADA\nKenya pesa 16 kilos.",
+        '{"observation": "NADA"}',
+        '{"observation": "NADA\\nKenya pesa 16 kilos."}',
+        '{"observation": ""}',
+        '{"observation": "  "}',
+        '{"observation": 123}',
+        '{"observation": false}',
+        '{"observation": []}',
+        '{"observation": {}}',
+        '{"observation": null, "other": true}',
+        '{"observation": null, "observation": "Inventado"}',
+        '{}',
+        '[]',
+        'null',
+        '{"observation":',
+        '{"observation": null} extra',
+        '```json\n{"observation": null}\n```',
+    ],
+)
+async def test_rejects_invalid_structured_response(
     extractor,
     provider,
+    response,
 ):
 
-    provider.chat.return_value = (
-        "NADA\nKenya pesa 16 kilos."
-    )
+    provider.chat.return_value = response
 
     with pytest.raises(
         ValueError,
-        match="Conflicting semantic extraction response",
+        match="Invalid structured semantic extraction response",
     ):
 
-        await extractor.extract(
-            make_message(1, "Mensaje")
-        )
+        await extractor.extract(make_message(1, "Mensaje"))
+
+
+@pytest.mark.asyncio
+async def test_strips_observation(extractor, provider):
+
+    provider.chat.return_value = '{"observation": "  Kenya pesa 16 kilos.  "}'
+
+    assert await extractor.extract(make_message(1, "Mensaje")) == "Kenya pesa 16 kilos."
 
 
 @pytest.mark.asyncio

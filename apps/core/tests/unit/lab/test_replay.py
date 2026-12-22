@@ -111,7 +111,7 @@ def dependencies(monkeypatch):
     provider = Mock()
     provider.close = AsyncMock()
 
-    async def chat(messages):
+    async def chat(messages, *, response_schema=None):
 
         call = InferenceTrace(
             category="llm",
@@ -120,7 +120,7 @@ def dependencies(monkeypatch):
         )
 
         call.request(
-            {"messages": messages}
+            {"messages": messages, **({"format": response_schema} if response_schema is not None else {})}
         )
 
         with call.transport():
@@ -520,3 +520,45 @@ async def test_explicit_model_default(
 
     assert result.status == "completed"
     assert factory.call_args.kwargs["think"] is None
+
+
+
+def test_prepares_structured_request(source):
+
+    schema = {"type": "object", "properties": {"observation": {"type": ["string", "null"]}}}
+    source.request["payload"]["format"] = schema
+
+    _, options = prepare_ollama_request(source)
+
+    assert options["response_schema"] == schema
+    assert options["response_schema"] is not schema
+    assert options["response_schema"]["properties"] is not schema["properties"]
+
+
+@pytest.mark.parametrize("value", [None, "json", [], {}, 1])
+def test_rejects_unsupported_response_schema(source, value):
+
+    source.request["payload"]["format"] = value
+
+    with pytest.raises(InvalidReplaySourceError, match="response schema"):
+
+        prepare_ollama_request(source)
+
+
+@pytest.mark.asyncio
+async def test_replays_structured_request(source, settings, dependencies):
+
+    _, provider, factory = dependencies
+    schema = {"type": "object", "properties": {"observation": {"type": ["string", "null"]}}}
+    source.request["payload"]["format"] = schema
+
+    result = await ReplayRunner(settings).run(source)
+
+    assert result.status == "completed"
+    provider.chat.assert_awaited_once_with(
+        source.request["payload"]["messages"],
+        response_schema=schema,
+    )
+    assert "response_schema" not in factory.call_args.kwargs
+    request = next(event for event in result.events if event["event"] == "llm.request")
+    assert request["payload"]["format"] == schema

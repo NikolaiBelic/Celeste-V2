@@ -1,4 +1,5 @@
 from asyncio import Lock
+from copy import deepcopy
 from dataclasses import dataclass
 from math import isfinite
 from typing import Any
@@ -178,6 +179,18 @@ def prepare_ollama_request(
 
         prepared_options[name] = value
 
+    if "format" in payload:
+
+        schema = payload["format"]
+
+        if not isinstance(schema, dict) or not schema:
+
+            raise InvalidReplaySourceError(
+                "Unsupported inference response schema"
+            )
+
+        prepared_options["response_schema"] = deepcopy(schema)
+
     return prepared_messages, prepared_options
 
 
@@ -306,6 +319,8 @@ class ReplayRunner:
                 explicit=explicit,
             )
 
+            response_schema = options.pop("response_schema", None)
+
             provider = create_provider(
                 "ollama",
                 model=selected_model,
@@ -325,7 +340,13 @@ class ReplayRunner:
 
                     with inference_scope(source.purpose):
 
-                        await provider.chat(messages)
+                        if response_schema is None:
+                            await provider.chat(messages)
+                        else:
+                            await provider.chat(
+                                messages,
+                                response_schema=response_schema,
+                            )
 
             except Exception as error:
 

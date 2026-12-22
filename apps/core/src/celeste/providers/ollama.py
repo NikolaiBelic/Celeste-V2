@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 
 from ollama import AsyncClient
@@ -136,6 +137,8 @@ class OllamaProvider(LLMProvider):
     async def chat(
         self,
         messages: list[Message],
+        *,
+        response_schema: dict[str, Any] | None = None,
     ) -> str:
 
         options = {
@@ -161,6 +164,10 @@ class OllamaProvider(LLMProvider):
 
             request["keep_alive"] = self.keep_alive
 
+        if response_schema is not None:
+
+            request["format"] = response_schema
+
         call = InferenceTrace(
             category="llm",
             provider="ollama",
@@ -175,6 +182,7 @@ class OllamaProvider(LLMProvider):
                     "think": self.think,
                     "options": options,
                     "keep_alive": self.keep_alive,
+                    **({"format": response_schema} if response_schema is not None else {}),
                 },
             )
 

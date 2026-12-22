@@ -1,4 +1,5 @@
 import os
+from typing import Any
 
 
 from dotenv import load_dotenv
@@ -115,6 +116,8 @@ class GeminiProvider(LLMProvider):
     async def chat(
         self,
         messages: list[Message],
+        *,
+        response_schema: dict[str, Any] | None = None,
     ) -> str:
 
         system_instructions = []
@@ -151,9 +154,19 @@ class GeminiProvider(LLMProvider):
             "\n\n".join(system_instructions) or None
         )
 
+        structured_options = {}
+
+        if response_schema is not None:
+
+            structured_options = {
+                "response_mime_type": "application/json",
+                "response_json_schema": response_schema,
+            }
+
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
             temperature=self.temperature,
+            **structured_options,
         )
 
         call = InferenceTrace(
@@ -174,6 +187,7 @@ class GeminiProvider(LLMProvider):
                     ],
                     "options": {
                         "temperature": self.temperature,
+                        **structured_options,
                     },
                 },
             )

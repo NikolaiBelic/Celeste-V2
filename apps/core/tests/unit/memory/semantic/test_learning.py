@@ -1,3 +1,5 @@
+import json
+
 import asyncio
 
 from unittest.mock import AsyncMock, Mock
@@ -37,7 +39,7 @@ def provider():
 
     return Mock(
         chat=AsyncMock(
-            return_value=OBSERVATION
+            return_value=json.dumps({"observation": OBSERVATION})
         )
     )
 
@@ -128,7 +130,7 @@ async def test_skipped_learning(
     embeddings,
 ):
 
-    provider.chat.return_value = "NADA"
+    provider.chat.return_value = '{"observation": null}'
 
     message_id = service.episodic.add_message(
         "user",
@@ -177,7 +179,7 @@ async def test_repeated_skipped_learning(
     embeddings,
 ):
 
-    provider.chat.return_value = "NADA"
+    provider.chat.return_value = '{"observation": null}'
 
     first = await service.learn(
         source_message
@@ -437,3 +439,22 @@ async def test_unexpected_embedding_count(
     )["outcome"] == "LEARNED"
 
     assert service.semantic.count() == 1
+
+
+@pytest.mark.asyncio
+async def test_invalid_structured_response_does_not_persist(
+    service,
+    source_message,
+    provider,
+    embeddings,
+):
+
+    provider.chat.return_value = "No hay información nueva que conservar."
+
+    with pytest.raises(ValueError, match="Invalid structured semantic extraction response"):
+
+        await service.learn(source_message)
+
+    assert service.learning.get_result(source_message) is None
+    assert service.semantic.count() == 0
+    embeddings.embed.assert_not_called()

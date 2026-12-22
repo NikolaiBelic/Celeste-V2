@@ -107,6 +107,8 @@ async def test_records_request_and_response(
     )
 
     assert request_payload["messages"] == messages
+    assert "format" not in request_payload
+    assert "format" not in mock_chat.call_args.kwargs
 
     assert request_payload["options"] == {
         "temperature": 0.7,
@@ -320,3 +322,23 @@ async def test_missing_metrics_are_not_invented(
     )
 
     assert trace.recorder.failed_events == 0
+
+
+@pytest.mark.asyncio
+async def test_records_structured_request(trace, monkeypatch):
+
+    provider = OllamaProvider(model="gemma4:12b")
+    schema = {"type": "object", "properties": {"observation": {"type": ["string", "null"]}}}
+    mock_chat = AsyncMock(return_value=create_response(content='{"observation": null}'))
+    monkeypatch.setattr(provider._client, "chat", mock_chat)
+
+    with trace_scope(trace):
+        response = await provider.chat(
+            [{"role": "user", "content": "Hola"}],
+            response_schema=schema,
+        )
+
+    request, _ = read_events(trace)
+    assert request["payload"]["format"] == schema
+    assert mock_chat.call_args.kwargs["format"] == schema
+    assert response == '{"observation": null}'

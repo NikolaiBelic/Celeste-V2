@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 
 class Message(TypedDict):
@@ -10,5 +10,10 @@ class Message(TypedDict):
 class LLMProvider(ABC):
 
     @abstractmethod
-    async def chat(self, messages: list[Message]) -> str:
+    async def chat(
+        self,
+        messages: list[Message],
+        *,
+        response_schema: dict[str, Any] | None = None,
+    ) -> str:
         raise NotImplementedError

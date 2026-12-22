@@ -74,6 +74,8 @@ Las opciones disponibles se obtienen a partir de las capacidades comunicadas por
 
 El replay recupera una petición de inferencia previamente registrada y reproduce sus mensajes y parámetros compatibles.
 
+Si la petición Ollama incluye un esquema JSON en `format`, el replay lo conserva en la llamada al modelo. Las trazas anteriores sin ese campo siguen siendo compatibles.
+
 
 
 Cada modelo experimental puede recibir una configuración de thinking independiente.

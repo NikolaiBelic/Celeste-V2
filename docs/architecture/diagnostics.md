@@ -235,9 +235,9 @@ No representan probabilidades de relevancia.
 Permiten inspeccionar:
 
 - Mensaje y contexto empleados durante el aprendizaje.
-- Petición enviada al extractor.
-- Respuesta original del modelo.
-- Decisión de extracción.
+- Petición y esquema de respuesta enviados al extractor.
+- Respuesta JSON original del modelo.
+- Decisión de extracción y observación validada, cuando exista.
 - Motivo de aceptación, descarte o rechazo cuando está disponible.
 - Observaciones persistidas y evidencias asociadas.
 - Resultado de indexación semántica.

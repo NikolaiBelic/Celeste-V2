@@ -128,6 +128,9 @@ async def test_gemini_records_request_and_response(environment):
     )
 
     environment.generate_content.assert_awaited_once()
+    config = environment.generate_content.call_args.kwargs["config"]
+    assert config.response_mime_type is None
+    assert config.response_json_schema is None
 
 
 @pytest.mark.asyncio
@@ -218,3 +221,25 @@ async def test_gemini_without_tracing(environment):
     ) == "Hola, Nico."
 
     assert events(environment) == []
+
+
+@pytest.mark.asyncio
+async def test_gemini_records_structured_request(environment):
+
+    schema = {"type": "object", "properties": {"observation": {"type": ["string", "null"]}}}
+    environment.generate_content.return_value.text = '{"observation": null}'
+
+    with trace_scope(environment.trace):
+        result = await environment.provider.chat(
+            [{"role": "user", "content": "Hola"}],
+            response_schema=schema,
+        )
+
+    config = environment.generate_content.call_args.kwargs["config"]
+    request, _ = events(environment)
+
+    assert config.response_mime_type == "application/json"
+    assert config.response_json_schema == schema
+    assert request["payload"]["options"]["response_mime_type"] == "application/json"
+    assert request["payload"]["options"]["response_json_schema"] == schema
+    assert result == '{"observation": null}'

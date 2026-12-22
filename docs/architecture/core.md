@@ -61,6 +61,8 @@ Almacena observaciones acumulativas expresadas en lenguaje natural.
 
 El aprendizaje utiliza el mensaje actual y una ventana de contexto anterior.
 
+La extracción solicita una respuesta JSON estructurada con una única propiedad `observation`: texto no vacío si existe información útil nueva o `null` si no existe. El contexto anterior solo sirve para interpretar el mensaje nuevo. Las respuestas inválidas se rechazan antes de persistir o indexar; el servicio de aprendizaje sigue recibiendo texto o ausencia de observación.
+
 Las observaciones pueden conservar hechos, preferencias, intenciones, incertidumbres y correcciones.
 
 No se realizan operaciones destructivas de actualización del conocimiento durante el aprendizaje ordinario.

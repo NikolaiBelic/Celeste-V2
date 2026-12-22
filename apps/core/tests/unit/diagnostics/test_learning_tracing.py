@@ -37,7 +37,7 @@ def environment(tmp_path):
     evidence = EvidenceRepository(database)
 
     provider = FakeLLMProvider(
-        "El usuario tiene una perra llamada Kenya."
+        '{"observation": "El usuario tiene una perra llamada Kenya."}'
     )
 
     extractor = SemanticExtractor(provider)
@@ -172,6 +172,8 @@ async def test_learning_records_exact_extraction_prompt(environment):
         "learning.extraction.started",
     )
 
+    assert extraction["response_schema"] == environment["provider"].last_response_schema
+
     assert extraction["messages"] == (
         environment["provider"].last_messages
     )
@@ -203,7 +205,7 @@ async def test_learning_records_accepted_observation(environment):
 
     assert decision["outcome"] == "ACCEPTED"
 
-    assert decision["observation"] == raw["raw"]
+    assert decision["observation"] == json.loads(raw["raw"])["observation"]
 
     assert result["outcome"] == "LEARNED"
 
@@ -266,7 +268,7 @@ async def test_learning_records_indexing(environment):
 @pytest.mark.asyncio
 async def test_learning_records_skipped_extraction(environment):
 
-    environment["provider"].response = "NADA"
+    environment["provider"].response = '{"observation": null}'
 
     message_id = environment["episodic"].add_message(
         "user",
@@ -288,7 +290,7 @@ async def test_learning_records_skipped_extraction(environment):
     assert decision["outcome"] == "SKIPPED"
 
     assert decision["reason"] == (
-        "no_information_token"
+        "null_observation"
     )
 
     assert result["outcome"] == "SKIPPED"
@@ -306,9 +308,9 @@ async def test_learning_records_skipped_extraction(environment):
 @pytest.mark.parametrize(
     ("response", "reason"),
     [
-        ("", "empty_response"),
-        ("   ", "empty_response"),
-        ("NADA\nEl usuario tiene un perro.", "conflicting_response"),
+        ("", "invalid_structured_response"),
+        ("   ", "invalid_structured_response"),
+        ("NADA\nEl usuario tiene un perro.", "invalid_structured_response"),
         (None, "invalid_response_type"),
     ],
 )
