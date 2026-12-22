@@ -109,7 +109,7 @@ def original_config(records):
     )
 
 
-async def replay(cases, config, output):
+async def replay(cases, config, output, *, user_name="Marcos"):
     from dataclasses import asdict
     from celeste.application.runtime import create_runtime
     from celeste.config.settings import Settings
@@ -136,13 +136,13 @@ async def replay(cases, config, output):
     )
     embeddings = OllamaEmbeddingProvider(model="bge-m3", host=config.host)
     runtime = create_runtime(settings, conversation, embeddings, learning)
-    user = await runtime.register_initial_admin("Marcos")
+    user = await runtime.register_initial_admin(user_name)
     turns = []
     error = None
     try:
         await runtime.select_user(user.id)
         for i, case in enumerate(cases, 1):
-            print(f"[{i}/{len(cases)}] Marcos: {case['message']}", flush=True)
+            print(f"[{i}/{len(cases)}] {user_name}: {case['message']}", flush=True)
             answer = await runtime.respond(
                 case["message"], expected_user_id=user.id
             )
@@ -170,6 +170,28 @@ async def replay(cases, config, output):
         r["turn_id"]: r["payload"]
         for r in records if r["event"] == "learning.extraction.decision"
     }
+    conversation_metrics = {
+        record["turn_id"]: record["payload"].get("metrics")
+        for record in records
+        if record["event"] == "llm.response"
+        and record["payload"].get("purpose") == "conversation"
+    }
+    context_by_turn = {}
+    for record in records:
+        payload = record["payload"]
+        event = record["event"]
+        if event == "retrieval.context.final":
+            context_by_turn.setdefault(record["turn_id"], {}).update({
+                "recent_ids": payload["recent_ids"],
+                "episodic_ids": [m["message_id"] for m in payload["results"]],
+                "deduplicated_evidence_ids": payload.get("deduplicated_evidence_ids", []),
+            })
+        elif event == "retrieval.context.selected":
+            context_by_turn.setdefault(record["turn_id"], {})["neighbor_limit"] = payload["context_limit"]
+        elif event == "retrieval.semantic.completed":
+            context_by_turn.setdefault(record["turn_id"], {})["semantic_ids"] = [
+                o["observation_id"] for o in payload["observations"]
+            ]
     turn_records = [r for r in records if r["event"] == "turn.started"]
     for turn, record in zip(turns, turn_records, strict=False):
         result = learned_by_turn.get(record["turn_id"], {})
@@ -177,6 +199,8 @@ async def replay(cases, config, output):
         turn["new_outcome"] = result.get("outcome", result.get("event", "MISSING"))
         turn["observation"] = decision.get("observation")
         turn["extraction_reason"] = decision.get("reason")
+        turn["conversation_metrics"] = conversation_metrics.get(record["turn_id"])
+        turn["context"] = context_by_turn.get(record["turn_id"], {})
 
     summary = {
         "user_id": user.id, "inference": asdict(config), "embedding_model": "bge-m3",
