@@ -185,6 +185,7 @@ async def replay(cases, config, output, *, user_name="Marcos"):
                 "recent_ids": payload["recent_ids"],
                 "episodic_ids": [m["message_id"] for m in payload["results"]],
                 "deduplicated_evidence_ids": payload.get("deduplicated_evidence_ids", []),
+                "discarded_non_user_ids": payload.get("discarded_non_user_ids", []),
             })
         elif event == "retrieval.context.selected":
             context_by_turn.setdefault(record["turn_id"], {})["neighbor_limit"] = payload["context_limit"]

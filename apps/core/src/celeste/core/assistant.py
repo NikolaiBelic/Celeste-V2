@@ -457,6 +457,20 @@ class Celeste:
                 else:
                     retained_memories.append(memory)
 
+            # Old assistant replies can contain speculation that the model
+            # later mistakes for user-confirmed facts. Keep them stored and
+            # searchable, but only inject old user messages by default.
+            discarded_non_user_ids = [
+                memory["message_id"]
+                for memory in retained_memories
+                if memory["role"] != "user"
+            ]
+            retained_memories = [
+                memory
+                for memory in retained_memories
+                if memory["role"] == "user"
+            ]
+
             emit_trace(
                 "retrieval.context.final",
                 {
@@ -467,6 +481,7 @@ class Celeste:
                         if memory["message_id"] in recent_ids
                     ],
                     "deduplicated_evidence_ids": deduplicated_ids,
+                    "discarded_non_user_ids": discarded_non_user_ids,
                     "results": retained_memories,
                 },
             )

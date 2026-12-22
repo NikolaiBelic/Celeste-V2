@@ -755,6 +755,42 @@ async def test_assistant_traces_recent_memory_exclusion(
     assert trace.recorder.failed_events == 0
 
 
+@pytest.mark.asyncio
+async def test_assistant_traces_old_role_filter(database, trace):
+    repository = EpisodicRepository(database)
+    old_assistant_id = repository.add_message("assistant", "Una suposición")
+    recent_assistant_id = repository.add_message("assistant", "Respuesta reciente")
+    memory = Mock(database=database)
+    memory.recall = AsyncMock(return_value=[
+        {
+            "message_id": message_id,
+            "users_id": database.user_id,
+            **{
+                key: value
+                for key, value in repository.get_message(message_id).items()
+                if key != "id"
+            },
+        }
+        for message_id in (1, old_assistant_id, recent_assistant_id)
+    ])
+    assistant = Celeste(
+        FakeLLMProvider(),
+        repository,
+        memory=memory,
+        context_limit=1,
+        trace_recorder=trace.recorder,
+    )
+
+    await assistant.respond("Hola")
+
+    event = find_event(trace, "retrieval.context.final")
+    assert event["discarded_recent_ids"] == [recent_assistant_id]
+    assert event["discarded_non_user_ids"] == [old_assistant_id]
+    assert event["deduplicated_evidence_ids"] == []
+    assert [m["message_id"] for m in event["results"]] == [1]
+    assert trace.recorder.failed_events == 0
+
+
 def test_clean_weighted_retrieval_traces_effective_configuration(database, trace):
 
     search = HybridSearch(

@@ -190,6 +190,57 @@ async def test_celeste_uses_recalled_memories(repository):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("include_old_user", [True, False])
+async def test_celeste_filters_old_assistant_messages_only(repository, include_old_user):
+    provider = FakeLLMProvider(response="Respuesta")
+    old_user = repository.add_message("user", "Me gusta la fotografía.")
+    old_assistant = repository.add_message("assistant", "Supongo que tienes una cámara.")
+    recent_user = repository.add_message("user", "Hablemos de otra cosa.")
+    recent_assistant = repository.add_message("assistant", "Claro, dime.")
+
+    def recalled(message_id, *, primary):
+        message = repository.get_message(message_id)
+        return {
+            "message_id": message_id,
+            "users_id": repository.database.user_id,
+            "role": message["role"],
+            "content": message["content"],
+            "created_at": message["created_at"],
+            "is_primary": primary,
+        }
+
+    recalled_messages = [
+        recalled(old_assistant, primary=True),
+        recalled(recent_user, primary=True),
+        recalled(recent_assistant, primary=False),
+    ]
+    if include_old_user:
+        recalled_messages.insert(0, recalled(old_user, primary=False))
+
+    memory = Mock(database=repository.database)
+    memory.recall = AsyncMock(return_value=recalled_messages)
+    assistant = Celeste(provider, repository, memory=memory, context_limit=2)
+
+    await assistant.respond("¿Qué recuerdas de mí?")
+
+    system_messages = [m for m in provider.last_messages if m["role"] == "system"]
+    if include_old_user:
+        assert len(system_messages) == 1
+        assert "Me gusta la fotografía." in system_messages[0]["content"]
+        assert "Supongo que tienes una cámara." not in system_messages[0]["content"]
+    else:
+        assert system_messages == []
+
+    assert provider.last_messages[-3:] == [
+        {"role": "user", "content": "Hablemos de otra cosa."},
+        {"role": "assistant", "content": "Claro, dime."},
+        {"role": "user", "content": "¿Qué recuerdas de mí?"},
+    ]
+    assert repository.get_message(old_assistant)["content"] == "Supongo que tienes una cámara."
+    assert len(repository.get_messages()) == 6
+
+
+@pytest.mark.asyncio
 async def test_celeste_does_not_duplicate_recent_memories(
     repository,
 ):

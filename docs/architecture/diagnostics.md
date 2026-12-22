@@ -214,7 +214,7 @@ La instrumentación permite analizar:
 - Candidatos seleccionados y descartados.
 - Expansión y selección de contexto.
 - Observaciones semánticas y evidencias recuperadas.
-- Contexto final utilizado durante la generación, con IDs excluidos por historial reciente y por coincidencia exacta con evidencias semánticas (`deduplicated_evidence_ids` en `retrieval.context.final`).
+- Contexto final utilizado durante la generación, con IDs excluidos por historial reciente y por coincidencia exacta con evidencias semánticas (`deduplicated_evidence_ids`), y exclusión de recuerdos antiguos con rol distinto de usuario (`discarded_non_user_ids`, ambos en `retrieval.context.final`).
 
 Las puntuaciones registradas corresponden a los algoritmos utilizados.
 No representan probabilidades de relevancia.
