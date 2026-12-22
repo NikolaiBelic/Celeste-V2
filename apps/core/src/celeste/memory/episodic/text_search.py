@@ -8,9 +8,12 @@ class TextSearch(TextSearchBase):
     def __init__(
         self,
         database: MemoryDatabase,
+        *,
+        filter_stopwords: bool = False,
     ) -> None:
 
         super().__init__(
             database,
             SearchSource.EPISODIC,
+            filter_stopwords=filter_stopwords,
         )

@@ -106,8 +106,18 @@ def test_factory_builds_assistant(
     assert assistant.learning is None
 
     assert assistant.context_limit == 20
+    assert assistant.memory.context_selector.context_limit == 4
     assert assistant.memory_limit == 5
     assert assistant.semantic_memory_limit == 5
+
+    episodic_hybrid = assistant.memory.retriever.hybrid_search
+    semantic_hybrid = assistant.semantic_memory.search
+
+    for hybrid in (episodic_hybrid, semantic_hybrid):
+        assert hybrid.vector_weight == 2.0
+        assert hybrid.text_weight == 1.0
+        assert hybrid.text_search.filter_stopwords is True
+
 
     assert assistant.memory.database is assistant.database
 

@@ -97,10 +97,10 @@ class Celeste:
         self,
         query: str,
         query_embedding: QueryEmbedding | None = None,
-    ) -> Message | None:
+    ) -> tuple[Message | None, set[tuple]]:
 
         if self.semantic_memory is None:
-            return None
+            return None, set()
 
         recall_options = {}
 
@@ -131,7 +131,7 @@ class Celeste:
                 "Semantic memory recall failed"
             )
 
-            return None
+            return None, set()
 
         for observation in observations:
 
@@ -148,7 +148,7 @@ class Celeste:
         )
 
         if not observations:
-            return None
+            return None, set()
 
         knowledge = []
 
@@ -172,8 +172,14 @@ class Celeste:
         context = json.dumps(
             knowledge,
             ensure_ascii=False,
-            indent=2,
+            separators=(",", ":"),
         )
+
+        evidence_keys = {
+            (evidence["id"], evidence["role"], evidence["content"], evidence["created_at"])
+            for observation in knowledge
+            for evidence in observation["evidence"]
+        }
 
         return {
             "role": "system",
@@ -195,7 +201,7 @@ class Celeste:
                 "Utiliza el conocimiento de forma natural.\n\n"
                 f"Memoria semántica:\n{context}"
             ),
-        }
+        }, evidence_keys
 
     async def _learn(
         self,
@@ -383,6 +389,8 @@ class Celeste:
 
             recall_options["query_embedding"] = query_embedding
 
+        memories = []
+
         if self.memory is not None:
 
             try:
@@ -415,6 +423,13 @@ class Celeste:
                         "Memory does not belong to this user"
                     )
 
+        semantic_context, evidence_keys = await self._recall_semantic(
+            message,
+            query_embedding=query_embedding,
+        )
+
+        if self.memory is not None:
+
             recent_ids = {
                 stored["id"]
                 for stored in stored_messages
@@ -426,6 +441,22 @@ class Celeste:
                 if memory["message_id"] not in recent_ids
             ]
 
+            # Semantic evidence retains the complete original message.
+            # Remove only exact duplicates; an ID match alone is insufficient.
+            deduplicated_ids = []
+            retained_memories = []
+
+            for memory in emitted_memories:
+                key = (
+                    memory["message_id"], memory["role"],
+                    memory["content"], memory["created_at"],
+                )
+
+                if key in evidence_keys:
+                    deduplicated_ids.append(memory["message_id"])
+                else:
+                    retained_memories.append(memory)
+
             emit_trace(
                 "retrieval.context.final",
                 {
@@ -435,11 +466,12 @@ class Celeste:
                         for memory in memories
                         if memory["message_id"] in recent_ids
                     ],
-                    "results": emitted_memories,
+                    "deduplicated_evidence_ids": deduplicated_ids,
+                    "results": retained_memories,
                 },
             )
 
-            memories = emitted_memories
+            memories = retained_memories
 
             logger.debug(
                 "Recovered %s memories | User=%s",
@@ -496,11 +528,6 @@ class Celeste:
                         f"Recuerdos:\n{context}"
                     ),
                 })
-
-        semantic_context = await self._recall_semantic(
-            message,
-            query_embedding=query_embedding,
-        )
 
         if semantic_context is not None:
             messages.append(semantic_context)

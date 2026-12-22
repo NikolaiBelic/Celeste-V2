@@ -2,11 +2,32 @@ from uuid import uuid4
 from celeste.diagnostics.context import get_user_trace
 
 import re
+import unicodedata
 
 from contextlib import closing
 
 from celeste.memory.database import MemoryDatabase
 from celeste.memory.retrieval.source import SearchSource
+
+
+# Spanish function words used in the retrieval benchmark. This is a lexical
+# filter, not an interpretation of negations or temporal intent.
+SPANISH_STOPWORDS = frozenset(
+    "a al algo ante aqui como con cual cuales cuando de del desde donde "
+    "el ella ellas ellos en entre era es esa esas ese eso esta estas este "
+    "esto fue ha han hay la las le les lo los me mi mis nos o para por que "
+    "se si sin sobre su sus te tu tus un una unas unos y ya yo quien quienes"
+    .split()
+)
+
+
+def _normalize_stopword(term: str) -> str:
+
+    return "".join(
+        character
+        for character in unicodedata.normalize("NFD", term.casefold())
+        if unicodedata.category(character) != "Mn"
+    )
 
 
 class TextSearchBase:
@@ -15,6 +36,8 @@ class TextSearchBase:
         self,
         database: MemoryDatabase,
         source: SearchSource,
+        *,
+        filter_stopwords: bool = False,
     ) -> None:
 
         if not isinstance(source, SearchSource):
@@ -22,6 +45,7 @@ class TextSearchBase:
 
         self.database = database
         self.source = source
+        self.filter_stopwords = filter_stopwords
 
     def search(
         self,
@@ -64,6 +88,33 @@ class TextSearchBase:
             term.lower() for term in terms
         ))
 
+        original_terms = terms
+
+        if self.filter_stopwords:
+
+            terms = [
+                term
+                for term in original_terms
+                if _normalize_stopword(term) not in SPANISH_STOPWORDS
+            ]
+
+        if not terms:
+
+            if trace is not None:
+
+                trace.emit(
+                    "retrieval.text.skipped",
+                    {
+                        "search_id": search_id,
+                        "source": self.source.name,
+                        "query": query,
+                        "reason": "only_stopwords",
+                        "original_terms": original_terms,
+                    },
+                )
+
+            return []
+
         fts_query = " OR ".join(
             f'"{term}"' for term in terms
         )
@@ -77,6 +128,8 @@ class TextSearchBase:
                     "source": self.source.name,
                     "query": query,
                     "terms": terms,
+                    "original_terms": original_terms,
+                    "filter_stopwords": self.filter_stopwords,
                     "fts_query": fts_query,
                     "limit": limit,
                     "date_from": date_from,

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from uuid import uuid4
@@ -513,7 +515,8 @@ async def test_celeste_does_not_hide_recall_validation_errors(
     assert repository.get_messages() == []
 
 @pytest.mark.asyncio
-async def test_celeste_uses_both_memories(repository):
+@pytest.mark.parametrize("evidence_change", [None, "role", "content", "created_at", "id"])
+async def test_celeste_uses_both_memories(repository, evidence_change):
 
     provider = FakeLLMProvider(
         response="Tu perra se llama Kenya."
@@ -562,6 +565,15 @@ async def test_celeste_uses_both_memories(repository):
         }
     ])
 
+    if evidence_change is not None:
+        evidence = semantic.recall.return_value[0]["evidence"][0]
+        evidence[evidence_change] = {
+            "role": "assistant",
+            "content": "Texto diferente",
+            "created_at": "2026-12-19T10:00:00+00:00",
+            "id": message_id + 100,
+        }[evidence_change]
+
     celeste = Celeste(
         provider,
         repository,
@@ -578,16 +590,16 @@ async def test_celeste_uses_both_memories(repository):
         if message["role"] == "system"
     ]
 
-    assert len(system_messages) == 2
+    assert len(system_messages) == (1 if evidence_change is None else 2)
 
-    assert "Mi perra se llama Kenya." in system_messages[0]
+    if evidence_change is not None:
+        assert "Mi perra se llama Kenya." in system_messages[0]
 
-    assert (
-        "El usuario tiene una perra llamada Kenya."
-        in system_messages[1]
-    )
-
-    assert "Mi perra se llama Kenya." in system_messages[1]
+    body = system_messages[-1].split("Memoria semántica:\n", 1)[1]
+    knowledge = json.loads(body)
+    assert knowledge[0]["content"] == "El usuario tiene una perra llamada Kenya."
+    assert knowledge[0]["evidence"] == semantic.recall.return_value[0]["evidence"]
+    assert body == json.dumps(knowledge, ensure_ascii=False, separators=(",", ":"))
 
 
 @pytest.mark.asyncio

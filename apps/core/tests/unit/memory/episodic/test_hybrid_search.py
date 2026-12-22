@@ -817,3 +817,47 @@ def test_hybrid_temporal_filters(
         result["users_id"] == database.user_id
         for result in hybrid_results
     )
+
+
+def test_hybrid_weighted_vector_ranking(searches):
+
+    _, vector, text = searches
+
+    # A lexical-only hit no longer ties a vector-only hit.
+    vector.search.return_value = [make_result(1, "Julia estudia nutrición.")]
+    text.search.return_value = [make_result(2, "Mi madre está en casa.")]
+
+    hybrid = HybridSearch(vector, text, vector_weight=2.0)
+
+    results = hybrid.search("Estudios de mi pareja", [1.0, 0.0], model="test-model")
+
+    assert [r["message_id"] for r in results] == [1, 2]
+    assert results[0]["score"] == pytest.approx(2 / 61)
+    assert results[1]["score"] == pytest.approx(1 / 61)
+
+
+def test_hybrid_weighted_rank_fusion(searches):
+
+    _, vector, text = searches
+    vector.search.return_value = [make_result(1, "A"), make_result(2, "B")]
+    text.search.return_value = [make_result(2, "B"), make_result(1, "A")]
+
+    hybrid = HybridSearch(vector, text, vector_weight=2, text_weight=1)
+
+    results = hybrid.search("test", [1, 0], model="test-model")
+
+    assert [r["message_id"] for r in results] == [1, 2]
+    assert results[0]["score"] == pytest.approx(2 / 61 + 1 / 62)
+    assert results[1]["score"] == pytest.approx(2 / 62 + 1 / 61)
+
+
+@pytest.mark.parametrize("weight", [0, -1, True, float("nan"), float("inf"), "2"])
+def test_hybrid_rejects_invalid_weights(searches, weight):
+
+    _, vector, text = searches
+
+    with pytest.raises(ValueError, match="RRF weights"):
+        HybridSearch(vector, text, vector_weight=weight)
+
+    with pytest.raises(ValueError, match="RRF weights"):
+        HybridSearch(vector, text, text_weight=weight)

@@ -443,3 +443,34 @@ def test_bm25_statistics_are_isolated_by_memory(
         result["users_id"] == nico.user_id
         for result in after
     )
+
+
+def test_clean_search_ignores_spanish_function_words(repository):
+
+    noise = repository.add_message("user", "Mi madre está en casa.")
+    target = repository.add_message("user", "Julia estudia nutrición.")
+
+    search = TextSearch(repository.database, filter_stopwords=True)
+
+    results = search.search("¿Qué está estudiando mi pareja? Nutrición")
+    assert [row["message_id"] for row in results] == [target]
+    assert noise != target
+
+
+def test_clean_search_skips_stopword_only_query(repository):
+
+    repository.add_message("user", "Mi perro está aquí.")
+
+    search = TextSearch(repository.database, filter_stopwords=True)
+
+    assert search.search("¿Qué está en mi?") == []
+
+
+def test_clean_search_preserves_names_numbers_and_no(repository):
+
+    target = repository.add_message("user", "No tengo alergia. Julia cumple 6 años.")
+
+    search = TextSearch(repository.database, filter_stopwords=True)
+
+    for query in ("Julia", "6", "no"):
+        assert [row["message_id"] for row in search.search(query)] == [target]

@@ -753,3 +753,36 @@ async def test_assistant_traces_recent_memory_exclusion(
     assert event["results"] == []
 
     assert trace.recorder.failed_events == 0
+
+
+def test_clean_weighted_retrieval_traces_effective_configuration(database, trace):
+
+    search = HybridSearch(
+        VectorSearch(database),
+        TextSearch(database, filter_stopwords=True),
+        vector_weight=2.0,
+    )
+
+    with trace_scope(trace):
+        search.search("¿Qué está en mi Kenya?", [0.0, 1.0], model="test-model", limit=1)
+
+    hybrid = find_event(trace, "retrieval.hybrid.started")
+    lexical = find_event(trace, "retrieval.text.started")
+
+    assert hybrid["vector_weight"] == 2.0
+    assert hybrid["text_weight"] == 1.0
+    assert lexical["original_terms"] == ["qué", "está", "en", "mi", "kenya"]
+    assert lexical["terms"] == ["kenya"]
+    assert lexical["filter_stopwords"] is True
+
+
+def test_clean_stopword_only_query_traced_as_skipped(database, trace):
+
+    search = TextSearch(database, filter_stopwords=True)
+
+    with trace_scope(trace):
+        results = search.search("¿Qué está en mi?")
+
+    assert not results
+    skipped = find_event(trace, "retrieval.text.skipped")
+    assert skipped["reason"] == "only_stopwords"

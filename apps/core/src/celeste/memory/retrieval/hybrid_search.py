@@ -1,3 +1,4 @@
+from math import isfinite
 from uuid import uuid4
 from celeste.diagnostics.context import get_user_trace
 
@@ -12,12 +13,24 @@ class HybridSearchBase:
         *,
         result_id_key: str,
         result_label: str,
+        vector_weight: float = 1.0,
+        text_weight: float = 1.0,
     ) -> None:
 
         if rank_constant <= 0:
             raise ValueError(
                 "Rank constant must be positive"
             )
+
+        for weight in (vector_weight, text_weight):
+
+            if (
+                type(weight) not in (int, float)
+                or weight <= 0
+                or not isfinite(weight)
+            ):
+
+                raise ValueError("RRF weights must be positive finite numbers")
 
         vector_database = vector_search.database
         text_database = text_search.database
@@ -35,6 +48,8 @@ class HybridSearchBase:
         self.vector_search = vector_search
         self.text_search = text_search
         self.rank_constant = rank_constant
+        self.vector_weight = vector_weight
+        self.text_weight = text_weight
 
         self.result_id_key = result_id_key
         self.result_label = result_label
@@ -74,6 +89,8 @@ class HybridSearchBase:
                     "limit": limit,
                     "candidate_limit": candidate_limit,
                     "rank_constant": self.rank_constant,
+                    "vector_weight": self.vector_weight,
+                    "text_weight": self.text_weight,
                     "date_from": date_from,
                     "date_to": date_to,
                 },
@@ -104,9 +121,9 @@ class HybridSearchBase:
 
         combined = {}
 
-        for results in (
-            vector_results,
-            text_results,
+        for results, weight in (
+            (vector_results, self.vector_weight),
+            (text_results, self.text_weight),
         ):
 
             for rank, result in enumerate(
@@ -131,7 +148,7 @@ class HybridSearchBase:
                     }
 
                 combined[result_id]["score"] += (
-                    1 / (self.rank_constant + rank)
+                    weight / (self.rank_constant + rank)
                 )
 
         ranked_results = sorted(

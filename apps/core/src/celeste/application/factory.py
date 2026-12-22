@@ -51,11 +51,12 @@ def build_assistant(
     embedding_repository = EmbeddingRepository(database)
 
     search = VectorSearch(database)
-    text_search = TextSearch(database)
+    text_search = TextSearch(database, filter_stopwords=True)
 
     hybrid_search = HybridSearch(
         search,
         text_search,
+        vector_weight=2.0,
     )
 
     planner = QueryPlanner(provider)
@@ -72,7 +73,7 @@ def build_assistant(
     )
 
     context_selector = ContextSelector(
-        context_limit=10,
+        context_limit=4,
     )
 
     memory = MemoryRecall(
@@ -99,7 +100,8 @@ def build_assistant(
 
     semantic_search = SemanticHybridSearch(
         SemanticVectorSearch(database),
-        SemanticTextSearch(database),
+        SemanticTextSearch(database, filter_stopwords=True),
+        vector_weight=2.0,
     )
 
     semantic_memory = SemanticRecall(

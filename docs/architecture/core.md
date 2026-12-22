@@ -40,6 +40,8 @@ Los repositorios especializados permanecen en sus respectivos dominios.
 
 Los algoritmos genéricos de búsqueda vectorial, textual y fusión RRF se implementan una única vez.
 
+La factoría del asistente configura ambas memorias con filtrado de palabras funcionales del español en BM25 y fusión RRF ponderada 2:1 (vectorial:textual). La consulta original se mantiene para el embedding y el planificador temporal. Si no quedan términos textuales, se continúa únicamente con la búsqueda vectorial. Los componentes permiten conservar la configuración sin filtrado y pesos iguales para experimentos y comparaciones.
+
 ## 4. Memoria episódica
 
 Conserva los mensajes originales y sus metadatos.
@@ -84,6 +86,8 @@ Las observaciones pueden contener errores de interpretación. La trazabilidad no
 7. Persistencia episódica e indexación.
 8. Entrega de la respuesta.
 9. Aprendizaje semántico mediante tarea asíncrona.
+
+La construcción del contexto conversacional conserva hasta 20 mensajes recientes, cinco recuerdos episódicos principales, cuatro vecinos adicionales seleccionados globalmente y cinco observaciones semánticas. Los mensajes episódicos ya presentes en el historial reciente se excluyen. Si una evidencia semántica conserva exactamente el mismo ID, rol, contenido y fecha de un recuerdo episódico, se omite esa copia episódica del prompt; la evidencia original permanece íntegra en la memoria semántica. El JSON semántico se serializa de forma compacta sin modificar su contenido. Esta política no elimina información almacenada.
 
 Cuando las recuperaciones utilizan el mismo proveedor de embeddings, comparten el embedding de consulta durante el turno.
 

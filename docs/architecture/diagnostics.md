@@ -208,13 +208,13 @@ La instrumentación permite analizar:
 - Plan de recuperación generado.
 - Interpretación y resolución temporal.
 - Candidatos vectoriales y puntuaciones.
-- Resultados de búsqueda textual.
-- Rankings originales y fusión híbrida.
+- Términos originales y efectivos de búsqueda textual, y descarte cuando solo quedan palabras funcionales.
+- Rankings originales, pesos RRF y fusión híbrida.
 - Penalizaciones y eliminación de duplicados.
 - Candidatos seleccionados y descartados.
 - Expansión y selección de contexto.
 - Observaciones semánticas y evidencias recuperadas.
-- Contexto final utilizado durante la generación.
+- Contexto final utilizado durante la generación, con IDs excluidos por historial reciente y por coincidencia exacta con evidencias semánticas (`deduplicated_evidence_ids` en `retrieval.context.final`).
 
 Las puntuaciones registradas corresponden a los algoritmos utilizados.
 No representan probabilidades de relevancia.

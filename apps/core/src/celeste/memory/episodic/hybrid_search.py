@@ -10,12 +10,17 @@ class HybridSearch(HybridSearchBase):
         vector_search: VectorSearch,
         text_search: TextSearch,
         rank_constant: int = 60,
+        *,
+        vector_weight: float = 1.0,
+        text_weight: float = 1.0,
     ) -> None:
 
         super().__init__(
             vector_search,
             text_search,
             rank_constant,
+            vector_weight=vector_weight,
+            text_weight=text_weight,
             result_id_key="message_id",
             result_label="a message",
         )
