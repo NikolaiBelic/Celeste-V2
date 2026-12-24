@@ -5,6 +5,7 @@ import pytest
 from uuid import uuid4
 
 from celeste.core.assistant import Celeste
+from celeste.core.conversation_prompt import CONVERSATION_SYSTEM_PROMPT
 from celeste.providers.fake import FakeLLMProvider
 from celeste.memory.database import MemoryDatabase
 from celeste.memory.episodic.repository import EpisodicRepository
@@ -31,6 +32,7 @@ async def test_celeste_responds_to_user(repository):
 
     assert response == "Hola, Nico."
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {"role": "user", "content": "Hola"}
     ]
 
@@ -49,6 +51,7 @@ async def test_celeste_preserves_conversation_history(repository):
     assert response == "Te llamas Nico."
 
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {"role": "user", "content": "Me llamo Nico."},
         {"role": "assistant", "content": "Encantada, Nico."},
         {"role": "user", "content": "¿Cómo me llamo?"},
@@ -98,6 +101,7 @@ async def test_celeste_resumes_existing_conversation(repository):
     assert new_celeste.user_id == user_id
 
     assert new_provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {"role": "user", "content": "Me llamo Nico."},
         {"role": "assistant", "content": "Encantada, Nico."},
         {"role": "user", "content": "¿Cómo me llamo?"},
@@ -118,6 +122,7 @@ async def test_celeste_respects_context_limit(repository):
     await celeste.respond("Mensaje nuevo")
 
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {"role": "user", "content": "Mensaje 4"},
         {"role": "assistant", "content": "Respuesta"},
         {"role": "user", "content": "Mensaje 5"},
@@ -172,11 +177,14 @@ async def test_celeste_uses_recalled_memories(repository):
         limit=3,
     )
 
-    assert provider.last_messages[0]["role"] == "system"
+    assert provider.last_messages[0] == {
+        "role": "system", "content": CONVERSATION_SYSTEM_PROMPT,
+    }
+    assert provider.last_messages[1]["role"] == "system"
 
     assert (
         "Mi perro se llama Kenya."
-        in provider.last_messages[0]["content"]
+        in provider.last_messages[1]["content"]
     )
 
     assert provider.last_messages[-1] == {
@@ -224,12 +232,15 @@ async def test_celeste_filters_old_assistant_messages_only(repository, include_o
     await assistant.respond("¿Qué recuerdas de mí?")
 
     system_messages = [m for m in provider.last_messages if m["role"] == "system"]
+    assert system_messages[0] == {
+        "role": "system", "content": CONVERSATION_SYSTEM_PROMPT,
+    }
     if include_old_user:
-        assert len(system_messages) == 1
-        assert "Me gusta la fotografía." in system_messages[0]["content"]
-        assert "Supongo que tienes una cámara." not in system_messages[0]["content"]
+        assert len(system_messages) == 2
+        assert "Me gusta la fotografía." in system_messages[1]["content"]
+        assert "Supongo que tienes una cámara." not in system_messages[1]["content"]
     else:
-        assert system_messages == []
+        assert len(system_messages) == 1
 
     assert provider.last_messages[-3:] == [
         {"role": "user", "content": "Hablemos de otra cosa."},
@@ -272,6 +283,7 @@ async def test_celeste_does_not_duplicate_recent_memories(
     await celeste.respond("¿Cómo me llamo?")
 
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {"role": "user", "content": "Me llamo Nico."},
         {"role": "user", "content": "¿Cómo me llamo?"},
     ]
@@ -295,6 +307,7 @@ async def test_celeste_handles_empty_memory_results(repository):
     assert response == "Hola."
 
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {"role": "user", "content": "Hola"},
     ]
 
@@ -369,6 +382,7 @@ async def test_celeste_survives_recall_failure(repository):
     assert response == "Hola, Nico."
 
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {"role": "user", "content": "Hola"}
     ]
 
@@ -409,6 +423,7 @@ async def test_celeste_isolates_user_histories(
     )
 
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {
             "role": "user",
             "content": "Estoy estudiando medicina.",
@@ -418,6 +433,7 @@ async def test_celeste_isolates_user_histories(
     await nico.respond("¿Cómo se llama mi perra?")
 
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {
             "role": "user",
             "content": "Mi perra se llama Kenya.",
@@ -641,10 +657,11 @@ async def test_celeste_uses_both_memories(repository, evidence_change):
         if message["role"] == "system"
     ]
 
-    assert len(system_messages) == (1 if evidence_change is None else 2)
+    assert system_messages[0] == CONVERSATION_SYSTEM_PROMPT
+    assert len(system_messages) == (2 if evidence_change is None else 3)
 
     if evidence_change is not None:
-        assert "Mi perra se llama Kenya." in system_messages[0]
+        assert "Mi perra se llama Kenya." in system_messages[1]
 
     body = system_messages[-1].split("Memoria semántica:\n", 1)[1]
     knowledge = json.loads(body)

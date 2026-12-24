@@ -95,6 +95,10 @@ La ampliación temporal C1Q añade como máximo una observación sin reemplazar 
 
 Validación: con Marcos, Lucía e Irene, C1Q recuperó 46/47 evidencias (antes 45/47) y 19/19 actualizaciones (antes 18/19), añadiendo cinco observaciones, dos relevantes. Con Daniel, una conversación separada y umbrales congelados, recuperó 13/14 evidencias (antes 12/14), 8/9 actualizaciones (antes 7/9) y 10/11 respuestas personales correctas (antes 9/11). Los tokens del prompt aumentaron de 62.083 a 62.552 (+0,76 %). El motivo de cancelación de un viaje sigue sin recuperarse; no se considera resuelta toda la recuperación temporal.
 
+La generación conversacional antepone siempre un mensaje de sistema con las instrucciones de comportamiento base (variante C, en `core/conversation_prompt.py`), antes de las memorias episódica y semántica y del historial reciente. Estas instrucciones ajustan extensión y tono a la intención, evitan preguntas de cierre automáticas y suposiciones sin evidencia, y favorecen el uso natural y pertinente de los recuerdos. No se guardan como mensajes episódicos, no se incorporan al aprendizaje semántico y no requieren inferencias adicionales.
+
+Validación inicial (Gemma 4 12B, temperatura 0, 14 pares de situaciones simuladas): de 122,1 a 77,4 palabras de media y de 201,4 a 121 tokens generados; las respuestas que terminan en interrogación pasaron de 3/14 a 2/14 (la variante B anterior dio 10/14). La variante C añade aproximadamente 296 tokens de entrada por turno. Es una base provisional: siguen pendientes las contradicciones temporales, los consejos no solicitados y la evaluación con conversaciones reales. No define todavía personalidad, empatía avanzada ni límites rígidos de longitud.
+
 Cuando las recuperaciones utilizan el mismo proveedor de embeddings, comparten el embedding de consulta durante el turno.
 
 El aprendizaje pendiente puede completarse antes de iniciar otro turno mediante `flush_learning`.

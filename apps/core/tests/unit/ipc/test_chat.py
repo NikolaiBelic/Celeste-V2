@@ -5,6 +5,7 @@ from celeste.application.runtime import (
 )
 
 from celeste.core.assistant import Celeste
+from celeste.core.conversation_prompt import CONVERSATION_SYSTEM_PROMPT
 
 from celeste.ipc.application import (
     create_application_server,
@@ -119,6 +120,7 @@ async def test_chat_respond_persists_conversation(
     }
 
     assert provider.last_messages == [
+        {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
         {
             "role": "user",
             "content": "Hola, Celeste.",

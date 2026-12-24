@@ -13,6 +13,7 @@ from celeste.diagnostics.context import (
 from celeste.diagnostics.tracing import TraceRecorder
 
 from celeste.providers import LLMProvider, Message
+from celeste.core.conversation_prompt import CONVERSATION_SYSTEM_PROMPT
 from celeste.embeddings.query import QueryEmbedding
 from celeste.memory.retrieval.selection import EpisodicSelectionSignals
 from celeste.memory.episodic.repository import EpisodicRepository
@@ -378,7 +379,9 @@ class Celeste:
             },
         )
 
-        messages: list[Message] = []
+        messages: list[Message] = [
+            {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
+        ]
 
         query_embedding = None
         recall_options = {}
