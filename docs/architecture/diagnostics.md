@@ -467,3 +467,5 @@ independiente del flujo conversacional ordinario.
 - [Arquitectura de la base de datos](database.md)
 
 La selección semántica adaptativa emite `retrieval.semantic.selection` con el umbral aplicado, las puntuaciones de confianza y selección, rangos episódicos vinculados y los IDs seleccionados. `retrieval.hybrid.completed` conserva los rankings originales y refleja los IDs realmente seleccionados y descartados tras el filtro. No depende del registro de trazas para funcionar.
+
+La ampliación temporal C1Q emite `retrieval.semantic.temporal_expansion` con los umbrales, IDs principales, número de candidatos que superan la similitud con la consulta, comparaciones y coincidencia seleccionada (si existe). `retrieval.semantic.selection` y `retrieval.hybrid.completed` describen la selección principal D; `retrieval.semantic.completed` contiene el conjunto final, con hasta una observación extra marcada con `selection_reason=temporal_expansion` y sus cosenos separados del RRF. Una ampliación fallida emite `retrieval.semantic.temporal_expansion.failed` sin descartar los recuerdos principales. Las trazas son opcionales y no participan en el algoritmo.

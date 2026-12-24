@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from uuid import uuid4
 from celeste.diagnostics.context import get_user_trace
 
@@ -38,6 +39,8 @@ class VectorSearchBase:
         limit: int = 5,
         date_from: str | None = None,
         date_to: str | None = None,
+        *,
+        score_observer: Callable[[int, float], None] | None = None,
     ) -> list[dict]:
 
         if not vector:
@@ -170,6 +173,9 @@ class VectorSearchBase:
                         )
 
                     for row, score in zip(rows, scores):
+
+                        if score_observer is not None:
+                            score_observer(row["id"], float(score))
 
                         yield {
                             self.source.id_key: row["id"],

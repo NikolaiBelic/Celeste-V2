@@ -65,6 +65,7 @@ class HybridSearchBase:
         date_to: str | None = None,
         *,
         vector_scores: dict[int, float] | None = None,
+        score_observer: Callable[[int, float], None] | None = None,
         candidate_selector: Callable[[list[dict], dict[int, float], int], list[dict]] | None = None,
     ) -> list[dict]:
 
@@ -110,11 +111,13 @@ class HybridSearchBase:
 
             temporal_filters["date_to"] = date_to
 
+        score_options = {"score_observer": score_observer} if score_observer is not None else {}
         vector_results = self.vector_search.search(
             vector,
             model=model,
             limit=candidate_limit,
             **temporal_filters,
+            **score_options,
         )
 
         text_results = self.text_search.search(

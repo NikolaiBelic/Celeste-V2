@@ -1,12 +1,18 @@
+import logging
+
 from celeste.diagnostics.context import get_user_trace
 
 from celeste.embeddings.ollama import OllamaEmbeddingProvider
 from celeste.embeddings.query import QueryEmbedding
 from celeste.memory.semantic.hybrid_search import SemanticHybridSearch
 from celeste.memory.semantic.evidence_repository import EvidenceRepository
+from celeste.memory.semantic.temporal_expansion import TemporalExpansion, QUERY_FLOOR
 from celeste.memory.retrieval.selection import (
     EpisodicSelectionSignals, select_semantic_candidates,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class SemanticRecall:
@@ -16,12 +22,15 @@ class SemanticRecall:
         embeddings: OllamaEmbeddingProvider,
         search: SemanticHybridSearch,
         evidence: EvidenceRepository,
+        *,
+        temporal_expansion: bool = False,
     ) -> None:
 
         self.embeddings = embeddings
         self.search = search
         self.evidence = evidence
         self.database = search.database
+        self.temporal_expansion = TemporalExpansion(evidence) if temporal_expansion else None
 
         self._validate_components()
 
@@ -122,6 +131,16 @@ class SemanticRecall:
             {"candidate_selector": select_candidates}
             if selection_signals is not None else {}
         )
+        expansion_enabled = self.temporal_expansion is not None and selection_signals is not None
+        query_scores = {}
+
+        def observe_score(oid, score):
+            if score >= QUERY_FLOOR:
+                query_scores[oid] = score
+
+        if expansion_enabled:
+            selection_options["score_observer"] = observe_score
+
         results = self.search.search(
             query,
             vectors[0],
@@ -148,6 +167,22 @@ class SemanticRecall:
                 **result,
                 "evidence": evidence,
             })
+
+        if expansion_enabled:
+            try:
+                extra = self.temporal_expansion.expand(
+                    observations, query_scores, model=self.embeddings.model,
+                    dimensions=len(vectors[0]),
+                )
+                if extra is not None:
+                    observations.append(extra)
+            except Exception as error:
+                # Expansion is optional; a failure must not discard the valid D selection.
+                logger.exception("Temporal semantic expansion failed")
+                if trace is not None:
+                    trace.emit("retrieval.semantic.temporal_expansion.failed", {
+                        "error_type": type(error).__name__,
+                    })
 
         if trace is not None:
 

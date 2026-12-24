@@ -110,6 +110,7 @@ def test_factory_builds_assistant(
     assert assistant.memory_limit == 5
     assert assistant.semantic_memory_limit == 5
     assert assistant.adaptive_semantic_selection is True
+    assert assistant.semantic_memory.temporal_expansion is not None
 
     episodic_hybrid = assistant.memory.retriever.hybrid_search
     semantic_hybrid = assistant.semantic_memory.search

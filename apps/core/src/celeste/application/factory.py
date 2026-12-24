@@ -108,6 +108,7 @@ def build_assistant(
         embeddings,
         semantic_search,
         semantic_evidence,
+        temporal_expansion=True,
     )
 
     learning = None
